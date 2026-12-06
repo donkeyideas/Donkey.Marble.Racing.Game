@@ -1,3 +1,4 @@
+import { limitWindmills } from './windmillLimits';
 // Track configuration system — rebuilt with proper Matter.js demo physics
 // All physics values reference: brm.io/matter-js demos (wreckingBall, avalanche, newtonsCradle, terrain)
 //
@@ -1283,6 +1284,13 @@ export function buildGrandPrix(theme: string = 'cyber', seed: number = 0): Track
 // ── Track lookup ──
 
 export function buildTrack(courseId: string): TrackConfig {
+  const track = buildTrackUnlimited(courseId);
+  // See engine/windmillLimits.ts. generateTrack() already applies this for
+  // gen-* tracks; applying it again is a no-op.
+  return { ...track, windmillConfigs: limitWindmills(track.windmillConfigs) };
+}
+
+function buildTrackUnlimited(courseId: string): TrackConfig {
   if (courseId.startsWith('gen-')) {
     const seed = parseInt(courseId.slice(4), 10);
     // Lazy require to break circular dependency (trackGenerator imports from tracks)

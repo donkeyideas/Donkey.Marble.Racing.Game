@@ -8,6 +8,7 @@ import {
   generateRampPoints, generateSprings, generatePegZone, generateFunnel,
   generateFinishZone, generateGapBumpers,
 } from './tracks';
+import { limitWindmills } from './windmillLimits';
 
 // ═══════════════════════════════════════════
 // Seeded PRNG (mulberry32)
@@ -672,7 +673,7 @@ export function generateTrack(seed: number): TrackConfig {
     ...finish,
     ramps,
     obstacles,
-    windmillConfigs: windmills,
+    windmillConfigs: limitWindmills(windmills),
     funnels,
     finishFunnel: finish.finishFunnel,
     springs,
