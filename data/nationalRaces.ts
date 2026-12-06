@@ -46,6 +46,14 @@ export interface NationalEventState {
   courseIds: string[];
   entered: boolean;
   completedDate: string | null;   // ISO date string (YYYY-MM-DD in ET) when last completed
+  /**
+   * Identifies THIS entry to the server: the ET date it was made on, as a
+   * number (20261206). Sent as `seriesRaceIndex` with both the entry fee and
+   * the payout so the server's idempotency keys are per event PER DAY.
+   * Optional because saves written before this field existed don't have it.
+   * See nationalEntryKey().
+   */
+  entryKey?: number;
   seriesProgress: {
     racesCompleted: number;
     marblePoints: Record<string, number>;   // cumulative series points
@@ -96,6 +104,23 @@ export function getETDateString(): string {
   const m = String(et.getMonth() + 1).padStart(2, '0');
   const d = String(et.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Today's ET date as a plain number, e.g. 20261206.
+ *
+ * The server de-duplicates national entry fees and payouts with keys built
+ * from `{eventId}:{seriesRaceIndex}` (plus the placement for payouts). The
+ * app used to send no seriesRaceIndex, so the key was the same on every day:
+ * the server charged a player's entry fee the first time they ever entered an
+ * event and never again, and paid each placement prize once in the player's
+ * lifetime. Every later entry and prize came back as a "replay" with nothing
+ * applied. Sending the entry's ET date in that field makes the key
+ * once-per-event-per-day, which is the rule the game already shows players
+ * ("Already entered this event today").
+ */
+export function nationalEntryKey(): number {
+  return Number(getETDateString().replace(/-/g, ''));
 }
 
 /**

@@ -11,7 +11,7 @@ import {
   SEASON_POINTS,
 } from '../data/seasonSchedule';
 import {
-  NATIONAL_EVENTS, getNationalEvents, NationalEventState,
+  NATIONAL_EVENTS, getNationalEvents, NationalEventState, nationalEntryKey,
   generateEventCourses, calculateNationalPayout, SERIES_POINTS,
   getETDateString,
 } from '../data/nationalRaces';
@@ -308,6 +308,38 @@ export interface TournamentState {
   prizePool: number;
   roundPayouts: number[];   // payout per round [0..6], 0 = no payout
   totalEarned: number;      // cumulative coins earned so far
+  /**
+   * Identifies THIS run of the tournament to the server (unix seconds at
+   * entry). Optional: saves written before the field existed don't have it.
+   * See tournamentEntryRound() / tournamentPayoutRound().
+   */
+  instanceId?: number;
+}
+
+/* The server de-duplicates tournament entry fees and payouts with keys built
+ * from `{tournamentId}:{round}`. The app used to send no `round` at all, so
+ * the key was identical for every round of every run of a tier:
+ *
+ *   - the entry fee was charged the first time a player ever entered a tier,
+ *     and never again;
+ *   - only the FIRST payout a player ever earned in a tier was credited.
+ *     Every later round payout, placement bonus and champion prize came back
+ *     as a "replay" with nothing applied.
+ *
+ * The server only uses `round` to build that key (and a ledger description),
+ * so the app now sends a number that is unique per run and per round. That
+ * makes the server charge once per run and pay once per round of each run,
+ * with no server change. Values stay far below 2^53 and print as plain
+ * digits, so the key the server builds from them is stable. */
+function newTournamentInstanceId(): number {
+  return Math.floor(Date.now() / 1000);
+}
+function tournamentEntryRound(instanceId: number): number {
+  return instanceId;
+}
+/** `roundIdx` is 0-based (0..6). At most one payout is issued per round. */
+function tournamentPayoutRound(instanceId: number, roundIdx: number): number {
+  return instanceId * 100 + (roundIdx + 1);
 }
 
 /* Per-round payout schedules. Reads from remote config so live-ops can
@@ -1668,10 +1700,14 @@ export const useGameStore = create<GameState>()(
     const optimisticBalance = coins - event.entryFee;
     set({ coins: optimisticBalance });
 
+    // One entry per event per ET day — see nationalEntryKey(). Stored on the
+    // event state below so the payout for this entry uses the same key even
+    // if the race finishes after midnight ET.
+    const entryKey = nationalEntryKey();
     const res = await applyEconomyActionWithRollback(
       {
         action: 'national_entry',
-        payload: { eventId },
+        payload: { eventId, seriesRaceIndex: entryKey },
       },
       () => useGameStore.setState({ coins: prevCoins }),
     );
@@ -1703,6 +1739,7 @@ export const useGameStore = create<GameState>()(
         [eventId]: {
           ...state,
           entered: true,
+          entryKey,
           seriesProgress: event.format === 'series' ? {
             racesCompleted: 0,
             marblePoints: {},
@@ -1725,6 +1762,9 @@ export const useGameStore = create<GameState>()(
 
     const state = nationalRaces[activeMode.eventId];
     if (!state) return;
+    // Same key the entry fee was charged under (falls back to today for an
+    // entry made by a build that predates entryKey).
+    const entryKey = state.entryKey ?? nationalEntryKey();
 
     if (event.format === 'single') {
       // Single race: pay out based on player's marble placement
@@ -1751,7 +1791,7 @@ export const useGameStore = create<GameState>()(
           applyEconomyActionWithRollback(
             {
               action: 'national_payout',
-              payload: { eventId: event.id, placement: placement + 1 },
+              payload: { eventId: event.id, placement: placement + 1, seriesRaceIndex: entryKey },
             },
             () => useGameStore.setState({ coins: prevCoins }),
           ).then((res) => {
@@ -1802,7 +1842,7 @@ export const useGameStore = create<GameState>()(
           applyEconomyActionWithRollback(
             {
               action: 'national_payout',
-              payload: { eventId: event.id, placement: 1 },
+              payload: { eventId: event.id, placement: 1, seriesRaceIndex: entryKey },
             },
             () => useGameStore.setState({ coins: prevCoins }),
           ).then((res) => {
@@ -1913,10 +1953,11 @@ export const useGameStore = create<GameState>()(
     const optimisticBalance = coins - config.entryFee;
     set({ coins: optimisticBalance });
 
+    const instanceId = newTournamentInstanceId();
     const res = await applyEconomyActionWithRollback(
       {
         action: 'tournament_entry',
-        payload: { tournamentId },
+        payload: { tournamentId, round: tournamentEntryRound(instanceId) },
       },
       () => useGameStore.setState({ coins: prevCoins }),
     );
@@ -1977,6 +2018,7 @@ export const useGameStore = create<GameState>()(
         prizePool: config.prizePool,
         roundPayouts: getTournamentPayouts()[tournamentId] || [0, 0, 0, 0, 0, 0, 0],
         totalEarned: 0,
+        instanceId,
       },
     });
     return { ok: true };
@@ -1988,6 +2030,10 @@ export const useGameStore = create<GameState>()(
 
     const tourney = JSON.parse(JSON.stringify(tournaments)) as TournamentState;
     const roundIdx = tourney.currentRound;
+    // A run entered on a build that predates instanceId gets one now; every
+    // branch below persists `tourney`, so later rounds reuse it.
+    if (typeof tourney.instanceId !== 'number') tourney.instanceId = newTournamentInstanceId();
+    const payoutRound = tournamentPayoutRound(tourney.instanceId, roundIdx);
     if (roundIdx >= 7) return;
 
     const round = tourney.rounds[roundIdx];
@@ -2047,7 +2093,7 @@ export const useGameStore = create<GameState>()(
         });
         applyEconomyAction({
           action: 'tournament_payout',
-          payload: { tournamentId: tourney.tournamentId, amount: placementBonus },
+          payload: { tournamentId: tourney.tournamentId, amount: placementBonus, round: payoutRound },
         }).then((res) => {
           if (res.ok) {
             useGameStore.setState({ coins: res.balance });
@@ -2085,7 +2131,7 @@ export const useGameStore = create<GameState>()(
       // from server response when it returns.
       applyEconomyAction({
         action: 'tournament_payout',
-        payload: { tournamentId: tourney.tournamentId, amount: roundPayout },
+        payload: { tournamentId: tourney.tournamentId, amount: roundPayout, round: payoutRound },
       }).then((res) => {
         if (res.ok) {
           useGameStore.setState({ coins: res.balance });
