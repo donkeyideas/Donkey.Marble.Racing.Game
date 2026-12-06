@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { api, setToken, getToken } from './api';
 import { setPlayerId } from './liveOps';
 
@@ -22,6 +23,16 @@ function generateUUID(): string {
  */
 function tagForBuild(id: string): string {
   return __DEV__ ? `dev-${id}` : id;
+}
+
+/**
+ * The marketing version this build shipped as (app.json `version`, e.g.
+ * "1.0.10"). Registration used to send a hardcoded '1.0.0', so every player
+ * in the admin dashboard looked like they were on the launch build and
+ * version adoption could not be read from the players table.
+ */
+function getAppVersion(): string {
+  return Constants.expoConfig?.version ?? '1.0.0';
 }
 
 export async function getOrCreateDeviceId(): Promise<string> {
@@ -79,7 +90,7 @@ export async function registerOrLogin(playerName: string): Promise<void> {
       deviceId,
       playerName,
       platform: Platform.OS,
-      appVersion: '1.0.0',
+      appVersion: getAppVersion(),
     });
     await setToken(result.token);
     if (result.playerId) await setPlayerId(result.playerId);

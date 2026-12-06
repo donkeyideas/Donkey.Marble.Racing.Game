@@ -39,3 +39,17 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# signing credentials written by the build workflows / local EAS builds.
+# This repo is public: none of these may ever be committed.
+credentials.json
+*.keystore
+*.b64
+asc-api-key.p8
+service-account*.json
+.env
+.env.*
+!.env.example
+
+# local build output
+/build
