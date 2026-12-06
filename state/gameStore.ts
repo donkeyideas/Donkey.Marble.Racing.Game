@@ -47,6 +47,14 @@ function todayUtc(): string {
 const PURCHASE_PENDING_MESSAGE =
   'Payment received. We could not reach the game server to add it yet. It will be added automatically, no need to buy again.';
 
+/**
+ * Franchise-mode marble training is switched off: trainMarble() refuses
+ * every call until the server has a `train_marble` economy action (see the
+ * note on trainMarble below). Screens read this flag so they don't offer a
+ * TRAIN button that silently does nothing. Flip both together.
+ */
+export const TRAINING_ENABLED = false;
+
 /** currentBetId value for a bet whose place_bet is still in the retry queue
  *  (placed offline or during a server error), so it has no server id yet.
  *  The server does not look the id up when settling; it only has to be

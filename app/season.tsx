@@ -10,7 +10,7 @@ import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Fonts, MARBLES, Spacing, BorderRadius, MarbleData } from '../theme';
-import { useGameStore, SeasonStandingEntry, SeasonMarbleStats, TrainingSession } from '../state/gameStore';
+import { useGameStore, SeasonStandingEntry, SeasonMarbleStats, TrainingSession, TRAINING_ENABLED } from '../state/gameStore';
 import MarbleDot from '../components/MarbleDot';
 import MarbleStatsCard from '../components/MarbleStatsCard';
 import CoinPill from '../components/CoinPill';
