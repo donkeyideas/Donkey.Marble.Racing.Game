@@ -57,7 +57,7 @@ export interface NationalEventState {
  * Get Eastern Time offset in hours (-5 EST or -4 EDT).
  * US DST: 2nd Sunday of March at 2am → 1st Sunday of November at 2am.
  */
-function getETOffset(): number {
+export function getETOffset(): number {
   const now = new Date();
   const month = now.getUTCMonth(); // 0-indexed
   const day = now.getUTCDate();

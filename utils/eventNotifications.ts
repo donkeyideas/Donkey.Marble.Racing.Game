@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NATIONAL_EVENTS } from '../data/nationalRaces';
+import { NATIONAL_EVENTS, getETOffset } from '../data/nationalRaces';
 
 let Notifications: typeof import('expo-notifications') | null = null;
 try {
@@ -22,6 +22,27 @@ try {
 }
 
 const NOTIF_SCHEDULED_KEY = 'dmr-event-notifs-scheduled';
+
+/**
+ * Which local reminders the player wants. Mirrors the notification toggles
+ * on the Settings screen (GameSettings in state/gameStore.ts). Declared here
+ * as a plain shape so this module doesn't import the store.
+ *
+ *   raceReminders      -> the daytime national-race reminders
+ *   primeTimeAlerts    -> the 8 PM ET Grand Prix reminder
+ *   dailyBonusReminder -> the daily login-bonus nudge
+ *
+ * Omitted fields default to ON, which matches the previous behaviour of
+ * scheduling everything.
+ */
+export interface NotificationPrefs {
+  raceReminders?: boolean;
+  primeTimeAlerts?: boolean;
+  dailyBonusReminder?: boolean;
+}
+
+/** The national event the "Prime Time Alert" toggle controls. */
+const PRIME_TIME_EVENT_ID = 'grand-prix';
 
 /** Check if permission is already granted (without prompting) */
 export async function hasNotificationPermission(): Promise<boolean> {
@@ -69,26 +90,37 @@ function formatHour(h: number): string {
  * - Marble Mile:       4:55 PM ET (event at  5:00 PM ET · afternoon)
  * - Grand Prix:        7:55 PM ET (event at  8:00 PM ET · night)
  */
-export async function scheduleEventNotifications(): Promise<boolean> {
+export async function scheduleEventNotifications(prefs: NotificationPrefs = {}): Promise<boolean> {
   const granted = await requestNotificationPermission();
   if (!granted) return false;
 
   if (!Notifications) return false;
 
-  // Cancel all existing scheduled notifications to avoid duplicates
+  const wantRaceReminders = prefs.raceReminders !== false;
+  const wantPrimeTime = prefs.primeTimeAlerts !== false;
+  const wantDailyBonus = prefs.dailyBonusReminder !== false;
+
+  // Cancel all existing scheduled notifications to avoid duplicates. This is
+  // also what makes switching a toggle OFF take effect: everything is cleared
+  // and only the reminders still wanted are scheduled again below.
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   // Get the user's timezone offset relative to ET (in minutes)
   // etOffsetMinutes = local_time - ET_time (negative if local is behind ET)
   const now = new Date();
   const localOffsetMin = now.getTimezoneOffset(); // UTC - local, in minutes (e.g., 480 for PST)
-  const month = now.getUTCMonth();
-  const etOffsetHours = (month > 2 && month < 10) ? -4 : -5; // simplified DST
+  // Same DST-aware offset the in-app event clock uses (data/nationalRaces.ts).
+  // The old month-only check here was an hour off for most of March and the
+  // first days of November, so reminders fired an hour away from the event.
+  const etOffsetHours = getETOffset();
   // local - ET = (-localOffsetMin) - (etOffsetHours * 60)
   // e.g., PST vs EST: (-480) - (-300) = -180 (PST is 3h behind ET)
   const etOffsetMinutes = -localOffsetMin - (etOffsetHours * 60);
 
   for (const event of NATIONAL_EVENTS) {
+    const isPrimeTime = event.id === PRIME_TIME_EVENT_ID;
+    if (isPrimeTime ? !wantPrimeTime : !wantRaceReminders) continue;
+
     // 5 min before the event hour → XX:55 of the previous hour
     const notifyHourET = event.startHourET === 0 ? 23 : event.startHourET - 1;
     const notifyMinuteET = 55;
@@ -121,19 +153,21 @@ export async function scheduleEventNotifications(): Promise<boolean> {
   // (no emoji per UX feedback). The actual coin grant happens server-side
   // when the user opens the app and claimDailyBonus() runs; this notification
   // just nudges them to come collect it.
-  await Notifications!.scheduleNotificationAsync({
-    content: {
-      title: 'Daily Streak Bonus Ready',
-      body: 'Open Donkey Marble Racing to claim today’s coin reward and keep your streak alive.',
-      sound: true,
-      data: { screen: '/lobby', daily: true },
-    },
-    trigger: {
-      type: Notifications!.SchedulableTriggerInputTypes.DAILY,
-      hour: 6,
-      minute: 0,
-    },
-  });
+  if (wantDailyBonus) {
+    await Notifications!.scheduleNotificationAsync({
+      content: {
+        title: 'Daily Streak Bonus Ready',
+        body: 'Open Donkey Marble Racing to claim today’s coin reward and keep your streak alive.',
+        sound: true,
+        data: { screen: '/lobby', daily: true },
+      },
+      trigger: {
+        type: Notifications!.SchedulableTriggerInputTypes.DAILY,
+        hour: 6,
+        minute: 0,
+      },
+    });
+  }
 
   await AsyncStorage.setItem(NOTIF_SCHEDULED_KEY, 'true');
   return true;
@@ -143,11 +177,11 @@ export async function scheduleEventNotifications(): Promise<boolean> {
  * Try to schedule if permission is already granted (silent, no prompt).
  * Called on app startup — won't bother the user.
  */
-export async function scheduleIfAlreadyPermitted(): Promise<void> {
+export async function scheduleIfAlreadyPermitted(prefs: NotificationPrefs = {}): Promise<void> {
   const granted = await hasNotificationPermission();
   if (!granted) return;
   // Re-schedule to keep times accurate (e.g., if user changed timezone)
-  await scheduleEventNotifications();
+  await scheduleEventNotifications(prefs);
 }
 
 /** Cancel all scheduled event notifications */

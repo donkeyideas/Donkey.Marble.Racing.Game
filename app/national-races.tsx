@@ -54,7 +54,7 @@ export default function NationalRacesScreen() {
     hasNotificationPermission().then(granted => {
       if (!granted) {
         // Small delay so user sees the screen first before iOS prompt
-        setTimeout(() => scheduleEventNotifications().catch(() => {}), 1500);
+        setTimeout(() => scheduleEventNotifications(useGameStore.getState().settings).catch(() => {}), 1500);
       }
     });
   }, []);

@@ -19,6 +19,7 @@ import { Colors, Fonts, BorderRadius, Spacing } from '../theme';
 import BackButton from '../components/BackButton';
 import { useGameStore, GameSettings } from '../state/gameStore';
 import { setAudioEnabled } from '../utils/audioManager';
+import { scheduleIfAlreadyPermitted } from '../utils/eventNotifications';
 import { signInWithGoogle, signInWithApple, signOut, getLastGoogleSignInError, deleteAccount } from '../lib/firebase-auth';
 import { api } from '../lib/api';
 import { resetAccountLocally } from '../lib/accountReset';
@@ -297,6 +298,12 @@ export default function SettingsScreen() {
           setSetting(key, v);
           // Sound effects mute applies immediately via the audio manager.
           if (key === 'sound') setAudioEnabled(v);
+          // Notification toggles apply immediately: clear what's scheduled
+          // and re-schedule only the reminders still switched on. Silent —
+          // never triggers the OS permission prompt from Settings.
+          if (key === 'raceReminders' || key === 'primeTimeAlerts' || key === 'dailyBonusReminder') {
+            scheduleIfAlreadyPermitted({ ...settings, [key]: v }).catch(() => {});
+          }
         }}
         trackColor={{ false: 'rgba(255,255,255,0.15)', true: '#2ecc71' }}
         thumbColor="#ffffff"
@@ -431,8 +438,10 @@ export default function SettingsScreen() {
             </View>
           )}
 
-          {/* Notifications — persisted preferences only (no scheduler yet).
-              TODO wire: hook these into the local push-notification scheduler. */}
+          {/* Notifications — Race Reminders, Prime Time Alert and Daily Bonus
+              Reminder drive utils/eventNotifications (see renderToggle).
+              Night Cap Reminder has no matching event yet, so it is stored
+              but does not schedule anything. */}
           <Text style={styles.sectionTitle}>NOTIFICATIONS</Text>
           <View style={styles.card}>{NOTIFICATION_TOGGLES.map(renderToggle)}</View>
 

@@ -176,8 +176,20 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) {
       SplashScreen.hideAsync();
-      // Re-schedule event notifications if permission already granted (no prompt)
-      scheduleIfAlreadyPermitted().catch(() => {});
+      // Re-schedule event notifications if permission already granted (no prompt).
+      // Wait for the persisted store first so the player's notification toggles
+      // (Settings screen) are read from disk rather than the all-on defaults.
+      const scheduleWithPrefs = () => {
+        scheduleIfAlreadyPermitted(useGameStore.getState().settings).catch(() => {});
+      };
+      if (useGameStore.persist.hasHydrated()) {
+        scheduleWithPrefs();
+      } else {
+        const unsubHydration = useGameStore.persist.onFinishHydration(() => {
+          unsubHydration();
+          scheduleWithPrefs();
+        });
+      }
       // Initialise Google Mobile Ads once the app frame is stable, then
       // start pre-loading a rewarded ad in the background so the Store's
       // "Watch ad for coins" tile can show one instantly when the player
