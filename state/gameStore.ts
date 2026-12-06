@@ -39,6 +39,16 @@ function todayUtc(): string {
  * which we invoke only on a permanent rejection. 401 = queued, so we leave
  * the optimistic state in place and let the queue settle it later.
  */
+/** Shown when the store has charged but our server could not be reached. */
+const PURCHASE_PENDING_MESSAGE =
+  'Payment received. We could not reach the game server to add it yet. It will be added automatically, no need to buy again.';
+
+/** currentBetId value for a bet whose place_bet is still in the retry queue
+ *  (placed offline or during a server error), so it has no server id yet.
+ *  The server does not look the id up when settling; it only has to be
+ *  non-empty so the payout is not skipped. */
+const QUEUED_BET_ID = 'queued';
+
 async function applyEconomyActionWithRollback(
   opts: { action: EconomyAction; payload?: Record<string, unknown> },
   rollback: () => void,
@@ -1044,7 +1054,9 @@ export const useGameStore = create<GameState>()(
      * (computed below) because the mode handler still owns the post-race
      * server reconciliation. */
     const isBetMode = activeMode.type === 'bet';
-    const localPayoutCredit = (!isBetMode && result.payout > 0) ? result.payout : 0;
+    // Quick races have no wager, so there is nothing to pay out (the server
+    // already forces their payout to 0).
+    const localPayoutCredit = (!isBetMode && !isQuickRace && result.payout > 0) ? result.payout : 0;
     const newCoins = get().coins + localPayoutCredit;
 
     set({
@@ -2557,7 +2569,12 @@ export const useGameStore = create<GameState>()(
     if (res.status === 401 || res.status === 0 || (res.status >= 500 && res.status < 600)) {
       set({
         coins: coins - betAmount,
-        currentBetId: null,
+        // Marks "a bet is riding on this race, the server just hasn't
+        // confirmed it yet". With null here settleBet() treated the race as
+        // having no bet at all, so a bet placed during a network or server
+        // blip was debited but its winnings were never paid — locally or
+        // on the server.
+        currentBetId: QUEUED_BET_ID,
         betsToday: todayBets + 1,
         lastBetDate: today,
         selectedCourseId: courseId,
@@ -2590,16 +2607,19 @@ export const useGameStore = create<GameState>()(
       set({ coins: res.balance, currentBetId: null });
       return;
     }
-    // Offline (401 / network 0): credit the payout locally so the player
-    // sees their winnings now. The settle_bet action is queued and will
-    // replay with the same idempotencyKey when we're back online — server
-    // will reconcile to the canonical amount (idempotency prevents double
-    // credit). Previously the payout was silently dropped offline and the
-    // user thought they lost a winning bet.
-    if (res.status === 401 || res.status === 0) {
+    // Offline (401 / network 0) or a server hiccup (5xx): credit the payout
+    // locally so the player sees their winnings now. applyEconomyAction has
+    // already queued the settle_bet for all three cases and it will replay
+    // with the same idempotencyKey — server will reconcile to the canonical
+    // amount (idempotency prevents double credit). 5xx used to fall through
+    // to the warning below: the payout was queued but not shown, and
+    // currentBetId was left pointing at a finished bet.
+    if (res.status === 401 || res.status === 0 || (res.status >= 500 && res.status < 600)) {
       set({ coins: coins + payout, currentBetId: null });
       return;
     }
+    // Permanent rejection: the bet is over either way.
+    set({ currentBetId: null });
     if (__DEV__) console.warn('[settleBet]', res.status, res.message);
   },
 

@@ -668,6 +668,13 @@ export default function RaceScreen() {
       }
     }
 
+    /* A quick race has no wager. `betAmount` and `selectedMarble` are
+     * global, so without this a marble left selected by an earlier bet made
+     * a quick race (custom tracks start one without clearing the pick)
+     * compute a payout from a bet that was never placed, and the results
+     * screen and local balance showed winnings the server never granted. */
+    if (activeMode.type === 'quick_race') payout = 0;
+
     // Strict winner flag — true ONLY if player's pick actually finished 1st in the race.
     // Unlike `won` (which means "successful round" — survived/podium/payout), this is the
     // unambiguous "did your marble cross the finish line first" check.
