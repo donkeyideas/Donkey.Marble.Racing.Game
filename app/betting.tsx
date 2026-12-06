@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import Animated, { useSharedValue, useAnimatedStyle, withTiming, interpolate } from 'react-native-reanimated';
 import { Colors, Fonts, MARBLES, Spacing, BorderRadius, MarbleData } from '../theme';
 import { useGameStore, SeasonStandingEntry } from '../state/gameStore';
+import { fetchAuthoritativeBalance } from '../lib/balance';
 import { raceHaptics } from '../utils/haptics';
 import { ALL_COURSES as COURSES } from '../data/courses';
 import { SEASON_POINTS } from '../data/seasonSchedule';
@@ -199,6 +200,7 @@ export default function BettingScreen() {
   const betAmount = useGameStore((s) => s.betAmount);
   const setBetAmount = useGameStore((s) => s.setBetAmount);
   const betsToday = useGameStore((s) => s.betsToday);
+  const lastBetDate = useGameStore((s) => s.lastBetDate);
   const placeBet = useGameStore((s) => s.placeBet);
   const odds = useGameStore((s) => s.getOdds());
   const standings = useGameStore((s) => s.seasonStandings);
@@ -339,6 +341,23 @@ export default function BettingScreen() {
        * the season loop (season→betting→race→results→season) left a
        * stale betting screen behind every week. */
       router.replace('/race');
+      return;
+    }
+    /* 402 = the server holds fewer coins than this device was showing.
+     * Nothing is wrong with the bet itself; the display was out of date.
+     * Pull the real balance so the screen corrects itself and say so in
+     * plain words, instead of leaving the player staring at a number the
+     * server will keep refusing. */
+    if (res.status === 402) {
+      const fresh = await fetchAuthoritativeBalance();
+      if (fresh !== null) useGameStore.setState({ coins: fresh });
+      showModal({
+        title: 'Balance updated',
+        message: fresh !== null
+          ? `Your coin balance was out of date. You have ${fresh.toLocaleString()} coins. Pick a wager you can cover and try again.`
+          : 'Your coin balance is out of date and we could not refresh it. Check your connection and try again.',
+        buttons: [{ label: 'OK', variant: 'yellow' }],
+      });
       return;
     }
     // Full diagnostic in the modal so we can debug from a screenshot:
@@ -647,8 +666,12 @@ export default function BettingScreen() {
         })()}
 
         {/* Footer */}
+        {/* betsToday is only reset when the next bet is placed, so on a new
+            day it still holds yesterday's count until then; and nothing
+            stops a player at 10, so the raw number could read "14 of 10".
+            Same clamped, date-checked figure the season screen shows. */}
         <Text style={styles.footerText}>
-          {betsToday} of 10 bets today
+          {lastBetDate === new Date().toISOString().slice(0, 10) ? Math.min(betsToday, 10) : 0} of 10 bets today
         </Text>
       </View>
     </LinearGradient>
