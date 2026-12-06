@@ -13,6 +13,7 @@ import { getPerfTier } from '../utils/perfTier';
 import { budgetFor } from '../utils/perfBudget';
 import { triggerRaceHaptic, raceHaptics, HapticType } from '../utils/haptics';
 import { buildTrack, TrackConfig } from '../engine/tracks';
+import { repairObstaclePinches } from '../engine/pinchRepair';
 import { ALL_COURSES as COURSES } from '../data/courses';
 import { getBgSprite, getThemeSprites, ThemeSprites, THEME_OVERLAYS } from '../assets/kenney/spriteMap';
 import RaceCanvas from '../rendering/RaceCanvas';
@@ -64,7 +65,12 @@ function computeTrackVisuals(track: TrackConfig) {
     }
   });
 
-  const obsVis = track.obstacles.map(o => ({
+  // Draw pegs/bumpers where the physics engine actually puts them. The engine
+  // runs a pinch repair that moves obstacles off their authored positions
+  // (engine/pinchRepair.ts); drawing the authored `track.obstacles` instead
+  // left visible pegs that marbles rolled through and invisible ones they
+  // bounced off.
+  const obsVis = repairObstaclePinches(track).map(o => ({
     cx: ex(o.x), cy: ex(o.y), size: ex(o.r) * 2, type: o.type as string, ey: o.y,
   }));
 

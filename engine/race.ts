@@ -6,6 +6,7 @@ import {
   buildClassicZigzag,
 } from './tracks';
 import { DEFAULT_BUDGET, type PerfBudget } from '../utils/perfBudget';
+import { repairObstaclePinches } from './pinchRepair';
 
 export interface PendulumState {
   anchorX: number;
@@ -236,86 +237,13 @@ export function createRaceEngine(configOrOpts?: TrackConfig | RaceEngineOptions,
   // rather than the V-pocket pinch but is the same root problem.
   //
   // GEOMETRIC PINCH REPAIR: a peg/bumper placed so its surface sits between
-  // 0 and 1 marble-diameter from a wall creates a STABLE V-pocket. A marble
-  // landing in that pocket has both contact normals balanced against
-  // gravity and remains motionless regardless of friction. We cannot fix
-  // this with physics tuning; only by eliminating the pocket. So before
-  // building the bodies we snap any obstacle whose center is in the pinch
-  // zone to touch the wall (gap = 0 means the marble bounces off the
-  // exposed top of the peg instead of falling into the gap).
-  const MARBLE_RADIUS = 11;
-  const MARBLE_DIAMETER = MARBLE_RADIUS * 2;
-  const WALL_SURFACE_L = 25;       // right edge of left wall (0..50)
-  const WALL_SURFACE_R = W - 25;   // left edge of right wall
-  const PINCH_BUFFER = 4;          // extra px beyond marble diameter
-  const repairedObstacles = track.obstacles.map(o => {
-    let x = o.x;
-    // Left-wall pinch: surface gap in (0, marbleDiameter + buffer)
-    const leftGap = (x - o.r) - WALL_SURFACE_L;
-    if (leftGap > 0 && leftGap < MARBLE_DIAMETER + PINCH_BUFFER) {
-      x = WALL_SURFACE_L + o.r; // snap to touch the wall
-    }
-    // Right-wall pinch
-    const rightGap = WALL_SURFACE_R - (x + o.r);
-    if (rightGap > 0 && rightGap < MARBLE_DIAMETER + PINCH_BUFFER) {
-      x = WALL_SURFACE_R - o.r;
-    }
-    return { ...o, x };
-  });
-  /* Peg-to-peg pinches: any two pegs whose surface gap is in (0, diameter+buffer)
-   * form a horizontal V-pocket. Resolve by snapping the pair to touching
-   * (gap = -0.5 px so contact solver treats them as a single static cluster).
-   * Iterate twice so 3-peg chains converge. */
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < repairedObstacles.length; i++) {
-      for (let j = i + 1; j < repairedObstacles.length; j++) {
-        const a = repairedObstacles[i], b = repairedObstacles[j];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const minSafe = a.r + b.r;
-        const pinchMax = minSafe + MARBLE_DIAMETER + PINCH_BUFFER;
-        if (dist > minSafe && dist < pinchMax) {
-          // Pull the smaller-radius peg toward the larger one until touching.
-          // (Or split the difference if equal.)
-          const target = minSafe - 0.5;
-          const need = dist - target;
-          const ux = dx / dist, uy = dy / dist;
-          if (a.r <= b.r) { a.x += ux * need; a.y += uy * need; }
-          else { b.x -= ux * need; b.y -= uy * need; }
-        }
-      }
-    }
-  }
-
-  /* Peg-to-ramp-segment pinches: closest distance from peg center to each
-   * ramp line segment. If the resulting clearance is in the pinch zone, snap
-   * the peg toward the segment until it touches. Ramp thickness = 14 (so
-   * segment surface is 7px from the line). Marble radius = 11. */
-  const RAMP_HALF_THICKNESS = 7;
-  function distPointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
-    const abx = bx - ax, aby = by - ay;
-    const apx = px - ax, apy = py - ay;
-    const ab2 = abx * abx + aby * aby;
-    const t = Math.max(0, Math.min(1, ab2 === 0 ? 0 : (apx * abx + apy * aby) / ab2));
-    const cx = ax + t * abx, cy = ay + t * aby;
-    return { dist: Math.hypot(px - cx, py - cy), cx, cy };
-  }
-  for (const obs of repairedObstacles) {
-    for (const ramp of track.ramps) {
-      for (let s = 0; s < ramp.points.length - 1; s++) {
-        const a = ramp.points[s], b = ramp.points[s + 1];
-        const { dist, cx, cy } = distPointToSegment(obs.x, obs.y, a.x, a.y, b.x, b.y);
-        const minSafe = obs.r + RAMP_HALF_THICKNESS;
-        const pinchMax = minSafe + MARBLE_DIAMETER + PINCH_BUFFER;
-        if (dist > minSafe && dist < pinchMax) {
-          // Move the peg toward the closest point on the segment until touching
-          const ux = (obs.x - cx) / dist, uy = (obs.y - cy) / dist;
-          obs.x = cx + ux * (minSafe - 0.5);
-          obs.y = cy + uy * (minSafe - 0.5);
-        }
-      }
-    }
-  }
+  // 0 and 1 marble-diameter from a wall, another peg or a ramp creates a
+  // STABLE V-pocket. We cannot fix that with physics tuning; only by
+  // eliminating the pocket, so the obstacle is snapped until it touches its
+  // neighbour. The logic lives in engine/pinchRepair.ts because the renderer
+  // must draw obstacles at these same repaired positions (see
+  // computeTrackVisuals in app/race.tsx).
+  const repairedObstacles = repairObstaclePinches(track);
   // Peg restitution 0.6, bumper restitution 0.8 (was 1.2 → causes perpetual
   // oscillation; was 0.95 → still nearly-elastic so a marble pinned between
   // two bumpers loses energy too slowly to ever stop).
