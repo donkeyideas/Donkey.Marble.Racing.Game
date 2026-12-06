@@ -41,8 +41,8 @@ interface MeResponse {
 export async function fetchAuthoritativeBalance(): Promise<number | null> {
   try {
     const res = await api.get<MeResponse>('/auth/me');
-    const coins = res?.player?.coins;
-    return typeof coins === 'number' && Number.isFinite(coins) ? coins : null;
+    const balance = res?.player?.coins;
+    return typeof balance === 'number' && Number.isFinite(balance) ? balance : null;
   } catch {
     return null;
   }

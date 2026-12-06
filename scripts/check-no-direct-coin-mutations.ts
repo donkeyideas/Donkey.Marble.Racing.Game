@@ -55,6 +55,13 @@ const ALLOWED_FILES = new Set([
   'lib/economy.ts',
   'lib/balanceReconcile.ts',
   'lib/sessionTracker.ts',
+  // Not mutations, but they contain `coins:` literals and made this check
+  // fail on every run, so it could not be used as a gate:
+  //  - lib/accountReset.ts: the default balance written when an account is
+  //    wiped locally after a server-side delete.
+  //  - lib/remoteConfig.ts: coin-pack sizes in the default config.
+  'lib/accountReset.ts',
+  'lib/remoteConfig.ts',
 ]);
 
 // Skip these directories entirely

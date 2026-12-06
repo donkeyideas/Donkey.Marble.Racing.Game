@@ -618,6 +618,12 @@ interface GameState {
     storeProductId: string,
   ) => Promise<{ success: boolean; coins?: number; error?: string; pending?: boolean }>;
   /**
+   * Replace the displayed balance with the server's current one. Returns it,
+   * or null (display untouched) when the server cannot be reached. For
+   * screens that have just learned the display is out of date.
+   */
+  refreshBalanceFromServer: () => Promise<number | null>;
+  /**
    * Daily-limit check for a coin pack. MUST be called before the store is
    * asked to charge the player — once the store has charged, the purchase
    * is always honoured (see purchaseCoinPack).
@@ -2202,6 +2208,12 @@ export const useGameStore = create<GameState>()(
   storePurchasesToday: 0,
   storeCoinsPurchasedToday: 0,
   storeLastPurchaseDate: '',
+
+  refreshBalanceFromServer: async () => {
+    const fresh = await fetchAuthoritativeBalance();
+    if (fresh !== null) set({ coins: fresh });
+    return fresh;
+  },
 
   canBuyCoinPack: (packId) => {
     const { storePurchasesToday, storeCoinsPurchasedToday, storeLastPurchaseDate } = get();

@@ -13,7 +13,6 @@ import { useRouter } from 'expo-router';
 import Animated, { useSharedValue, useAnimatedStyle, withTiming, interpolate } from 'react-native-reanimated';
 import { Colors, Fonts, MARBLES, Spacing, BorderRadius, MarbleData } from '../theme';
 import { useGameStore, SeasonStandingEntry } from '../state/gameStore';
-import { fetchAuthoritativeBalance } from '../lib/balance';
 import { raceHaptics } from '../utils/haptics';
 import { ALL_COURSES as COURSES } from '../data/courses';
 import { SEASON_POINTS } from '../data/seasonSchedule';
@@ -349,8 +348,7 @@ export default function BettingScreen() {
      * plain words, instead of leaving the player staring at a number the
      * server will keep refusing. */
     if (res.status === 402) {
-      const fresh = await fetchAuthoritativeBalance();
-      if (fresh !== null) useGameStore.setState({ coins: fresh });
+      const fresh = await useGameStore.getState().refreshBalanceFromServer();
       showModal({
         title: 'Balance updated',
         message: fresh !== null
