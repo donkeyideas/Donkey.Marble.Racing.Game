@@ -113,11 +113,21 @@ export async function reconcileLocalBalanceOnce(): Promise<void> {
   }
   inFlight = true;
   try {
-    // No early-exit gate anymore — we ALWAYS attempt reconciliation on
-    // launch. Server-side natural key (balance_reconcile:{playerId}:v4)
-    // prevents double-credit. The cost of one extra HTTP call per launch
-    // is worth the bullet-proofing: any previous bug that wrongly marked
-    // DONE before crediting now self-heals on the next launch.
+    /* Stop once the server has credited (or reports having credited) this
+     * player for the current version. The server allows exactly one
+     * reconciliation per player per version, so every later call can only
+     * come back `replayed: true` — and that answer carries the balance
+     * from the day of the original reconciliation. Applying it on every
+     * launch is what kept resetting players' coins to an old value.
+     *
+     * SUCCESS_KEY is only written after a positive credit was reported, so
+     * the earlier concern (a misread marking the job done before anything
+     * was credited) does not apply: until a credit happens we still retry
+     * on every launch. */
+    if (await AsyncStorage.getItem(SUCCESS_KEY)) {
+      if (__DEV__) console.log('[balanceReconcile:v4] already credited, skipping');
+      return;
+    }
 
     await AsyncStorage.setItem(LAST_RUN_KEY, new Date().toISOString());
 
@@ -151,6 +161,8 @@ export async function reconcileLocalBalanceOnce(): Promise<void> {
     });
 
     if (res.ok) {
+      // applyEconomyAction guarantees res.balance is the current server
+      // balance, including when the server answered with a replay.
       useGameStore.setState({ coins: res.balance });
       const credited =
         (res.result?.credited as number | undefined) ?? res.transaction?.amount ?? 0;

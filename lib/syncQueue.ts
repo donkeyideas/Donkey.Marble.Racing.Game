@@ -22,6 +22,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, getToken } from './api';
+import { beginCoinWrite, endCoinWrite, fetchAuthoritativeBalance } from './balance';
 import type { EconomyAction, EconomyResponse } from './economy';
 
 const QUEUE_KEY = 'dmr-economy-retry-queue-v1';
@@ -92,10 +93,16 @@ export interface FlushResult {
   /** Items successfully sent to the server (including idempotent replays). */
   drained: number;
   /**
-   * The server's authoritative balance from the LAST successful drain, if
-   * any. Callers use this for silent reconciliation — snap local coins to
-   * server after replay so offline-applied debits/credits converge to the
-   * canonical post-server-validation balance.
+   * The player's current server balance after the drain, or null when
+   * nothing was drained or the balance could not be established. Callers
+   * use this for silent reconciliation — snap local coins to server after
+   * replay so offline-applied debits/credits converge to the canonical
+   * post-server-validation balance.
+   *
+   * A replayed response carries the balance from its ORIGINAL ledger row
+   * (see lib/balance.ts), which says nothing about the balance now. When
+   * the last drained item was a replay, the current balance is fetched
+   * instead of trusting that snapshot.
    */
   balance: number | null;
 }
@@ -106,7 +113,7 @@ export interface FlushResult {
  * stop and try again on the next flush — preserving order so dependent
  * actions stay sequential.
  *
- * Returns the count drained plus the server's last-seen balance so the
+ * Returns the count drained plus the server's current balance so the
  * caller can reconcile local state to the canonical server value. If the
  * queue is empty or there's no auth token, returns {drained:0, balance:null}.
  */
@@ -117,45 +124,70 @@ export async function flushEconomyQueue(): Promise<FlushResult> {
     const token = await getToken();
     if (!token) return { drained: 0, balance: null };
 
-    let items = await readQueue();
-    if (items.length === 0) return { drained: 0, balance: null };
+    const snapshot = await readQueue();
+    if (snapshot.length === 0) return { drained: 0, balance: null };
 
     // Drop stale entries before we even try
     const now = Date.now();
-    items = items.filter((i) => now - i.addedAt < MAX_AGE_MS);
+    const items = snapshot.filter((i) => now - i.addedAt < MAX_AGE_MS);
+
+    /* Keys this flush has finished with (sent, or dropped as expired /
+     * permanently rejected). At the end we remove exactly these from
+     * whatever the queue contains THEN. The old code wrote its in-memory
+     * copy back over the stored queue, which silently deleted any action
+     * that had been enqueued while this flush was waiting on the network
+     * (e.g. a bet that failed during the same connectivity blip). */
+    const finished = new Set<string>(
+      snapshot.filter((i) => now - i.addedAt >= MAX_AGE_MS).map((i) => i.idempotencyKey),
+    );
 
     let drained = 0;
     let lastBalance: number | null = null;
-    while (items.length > 0) {
-      const head = items[0];
-      try {
-        const res = await api.post<EconomyResponse>('/economy/transaction', {
-          action: head.action,
-          payload: head.payload,
-          idempotencyKey: head.idempotencyKey,
-        });
-        // Server accepted (or replayed via idempotency). Either way, item is done.
-        if (res && (res as any).success !== false) {
-          if (typeof (res as any).balance === 'number') lastBalance = (res as any).balance;
-          items.shift();
+    let needFreshBalance = false;
+    beginCoinWrite();
+    try {
+      for (const head of items) {
+        try {
+          const res = await api.post<EconomyResponse>('/economy/transaction', {
+            action: head.action,
+            payload: head.payload,
+            idempotencyKey: head.idempotencyKey,
+          });
+          finished.add(head.idempotencyKey);
+          // Validation rejection in a 2xx body — server says this'll never
+          // succeed. Drop it without counting it as drained.
+          if (!res || (res as any).success === false) continue;
+          // Server accepted (or replayed via idempotency). Either way, item is done.
           drained++;
-          continue;
+          if ((res as any).replayed === true) {
+            lastBalance = null;
+            needFreshBalance = true;
+          } else if (typeof (res as any).balance === 'number') {
+            lastBalance = (res as any).balance;
+            needFreshBalance = false;
+          }
+        } catch (err: any) {
+          const status = err?.status;
+          // 4xx other than 401 = permanent rejection; drop so we don't loop.
+          if (typeof status === 'number' && status >= 400 && status < 500 && status !== 401) {
+            finished.add(head.idempotencyKey);
+            continue;
+          }
+          // 401 / 5xx / network — stop and wait for next flush trigger.
+          break;
         }
-        // Validation rejection — server says this'll never succeed. Drop it.
-        items.shift();
-      } catch (err: any) {
-        const status = err?.status;
-        // 4xx other than 401 = permanent rejection; drop so we don't loop.
-        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 401) {
-          items.shift();
-          continue;
-        }
-        // 401 / 5xx / network — stop and wait for next flush trigger.
-        break;
       }
+    } finally {
+      endCoinWrite();
     }
 
-    await writeQueue(items);
+    if (finished.size > 0) {
+      const latest = await readQueue();
+      await writeQueue(latest.filter((i) => !finished.has(i.idempotencyKey)));
+    }
+    if (needFreshBalance) {
+      lastBalance = await fetchAuthoritativeBalance();
+    }
     return { drained, balance: lastBalance };
   } finally {
     flushInFlight = false;

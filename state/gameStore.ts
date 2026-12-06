@@ -2599,6 +2599,16 @@ export const useGameStore = create<GameState>()(
       console.warn('[claimDailyBonus]', res.message);
       return null;
     }
+    /* `replayed` = the server had already paid today's bonus (a reinstall,
+     * a second device, or a queued claim that went through in the
+     * background). Nothing was granted by THIS call and the body has no
+     * streak in it. Treating it as a fresh claim used to show a second
+     * "daily bonus" toast for coins that were not added and reset the
+     * displayed streak to 0. Just record that today is done. */
+    if (res.replayed) {
+      set({ coins: res.balance, lastPlayedDate: today });
+      return null;
+    }
     const streak = (res.result?.streak as number | undefined) ?? 0;
     const bonus = (res.result?.bonus as number | undefined) ?? res.transaction.amount;
     const newCoinHistory = [...coinHistory, {

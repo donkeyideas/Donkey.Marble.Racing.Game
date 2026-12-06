@@ -15,6 +15,8 @@ import { Colors, Fonts, MARBLES, Spacing, BorderRadius } from '../theme';
 import { useGameStore } from '../state/gameStore';
 import { showModal } from '../components/GameModal';
 import { syncPlayerState } from '../lib/sync';
+import { canAdoptServerBalance } from '../lib/economy';
+import { coinWriteEpoch } from '../lib/balance';
 import { getAnnouncements, getActivePromos, onLiveOpsChange, dismissLiveOpsItem } from '../lib/liveOps';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { ALL_COURSES, getTrackOfTheDay, type CourseData } from '../data/courses';
@@ -226,6 +228,9 @@ export default function LobbyScreen() {
     const doSync = () => {
       const s = useGameStore.getState();
       if (!s.playerName) return;
+      // Captured before the request so the answer can be recognised as
+      // out of date if any coin write starts or lands while it is in flight.
+      const epochAtRequest = coinWriteEpoch();
       syncPlayerState(
         {
           playerName: s.playerName,
@@ -248,21 +253,37 @@ export default function LobbyScreen() {
             dailyStreak: serverState.dailyStreak,
           });
 
-          // Coins: ONE-WAY safe sync. Only pull server→local when the
-          // server's value is STRICTLY GREATER than what we have locally
-          // (e.g., admin granted a bonus via the dashboard, daily streak
-          // claimed in another session, refund). We never snap DOWN here
-          // because race / tournament / national payouts are written to
-          // the server in the background and a lobby sync hitting during
-          // that window would otherwise zero out a payout the player just
-          // earned — that's the bug this guard prevents.
-          //
-          // The applyEconomyAction response path remains the authoritative
-          // source for any local-initiated coin change; this is purely to
-          // close the loop on changes that originated server-side.
+          /* Coins: the server is the source of truth, in BOTH directions.
+           *
+           * Up (server has more: admin grant, a claim on another device, a
+           * refund): adopt it, unless a coin write started or finished while
+           * this request was in flight — then this answer may predate that
+           * write and the next sync will pick the value up instead.
+           *
+           * Down (device shows more than the server holds): adopt it only
+           * when nothing is on its way to the server — no coin write in
+           * flight, none started since this request went out, and both
+           * retry queues empty. That keeps the original guarantee (a payout
+           * the player just earned is never wiped while its write is still
+           * travelling) without the old side effect: this used to be
+           * one-way, so any balance the server never agreed to stayed on
+           * screen forever. The player saw coins they could not spend and
+           * every bet above the real balance came back "Bet failed". */
           const local = useGameStore.getState().coins;
           if (serverState.coins > local) {
-            useGameStore.setState({ coins: serverState.coins });
+            if (coinWriteEpoch() === epochAtRequest) {
+              useGameStore.setState({ coins: serverState.coins });
+            }
+          } else if (serverState.coins < local) {
+            canAdoptServerBalance(epochAtRequest)
+              .then((safe) => {
+                // Re-check the local value: only replace the exact balance
+                // this decision was made about.
+                if (safe && useGameStore.getState().coins === local) {
+                  useGameStore.setState({ coins: serverState.coins });
+                }
+              })
+              .catch(() => {});
           }
         },
       );

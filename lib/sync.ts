@@ -1,6 +1,7 @@
 import { api, getToken, clearToken } from './api';
 import { newIdempotencyKey } from './economy';
 import { enqueueRaceSync } from './raceSyncQueue';
+import { beginCoinWrite, endCoinWrite } from './balance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
@@ -65,8 +66,17 @@ export function syncRaceResult(
         await enqueueRaceSync({ payload: body, idempotencyKey, addedAt: Date.now() });
         return;
       }
-      const res = await api.post<RaceSyncResponse>('/sync/race', body);
-      if (res && typeof res.balance === 'number' && onAuthoritative) {
+      beginCoinWrite();
+      let res: RaceSyncResponse;
+      try {
+        res = await api.post<RaceSyncResponse>('/sync/race', body);
+      } finally {
+        endCoinWrite();
+      }
+      // `duplicate` means the server had already recorded this race and is
+      // echoing the balance from back then (lib/balance.ts) — not current,
+      // so it must not overwrite the coin display.
+      if (res && !res.duplicate && typeof res.balance === 'number' && onAuthoritative) {
         onAuthoritative(res.balance);
       }
     } catch (err: any) {

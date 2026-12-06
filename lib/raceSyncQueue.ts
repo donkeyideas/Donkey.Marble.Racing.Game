@@ -23,6 +23,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, getToken } from './api';
+import { beginCoinWrite, endCoinWrite, fetchAuthoritativeBalance } from './balance';
 
 const QUEUE_KEY = 'dmr-race-retry-queue-v1';
 const MAX_QUEUE_SIZE = 200;
@@ -90,9 +91,14 @@ export async function enqueueRaceSync(item: QueuedRaceItem): Promise<void> {
 }
 
 /**
- * Drain the queue. Returns the latest authoritative server balance from
- * the last successfully-flushed race (or null if nothing drained), so the
- * caller can reconcile useGameStore.coins without a separate fetch.
+ * Drain the queue. Returns the player's current server balance after the
+ * drain (or null if nothing drained / it could not be established), so the
+ * caller can reconcile useGameStore.coins.
+ *
+ * A `duplicate: true` answer means the server had already recorded that
+ * race; the balance in it is the snapshot from when it was first recorded
+ * (see lib/balance.ts), so it is never used. If the last drained race was
+ * a duplicate, the current balance is fetched instead.
  *
  * On the first failure we stop draining so dependent races stay sequential
  * (server-side balance math depends on ordering).
@@ -104,36 +110,59 @@ export async function flushRaceSyncQueue(): Promise<{ drained: number; balance: 
     const token = await getToken();
     if (!token) return { drained: 0, balance: null };
 
-    let items = await readQueue();
-    if (items.length === 0) return { drained: 0, balance: null };
+    const snapshot = await readQueue();
+    if (snapshot.length === 0) return { drained: 0, balance: null };
 
     const now = Date.now();
-    items = items.filter((i) => now - i.addedAt < MAX_AGE_MS);
+    const items = snapshot.filter((i) => now - i.addedAt < MAX_AGE_MS);
+
+    /* Keys this flush is finished with. Removed from the stored queue at
+     * the end, instead of overwriting the stored queue with our in-memory
+     * copy — that overwrite used to delete any race enqueued while this
+     * flush was waiting on the network. */
+    const finished = new Set<string>(
+      snapshot.filter((i) => now - i.addedAt >= MAX_AGE_MS).map((i) => i.idempotencyKey),
+    );
 
     let drained = 0;
     let lastBalance: number | null = null;
-    while (items.length > 0) {
-      const head = items[0];
-      try {
-        const res = await api.post<RaceSyncResponse>('/sync/race', head.payload);
-        if (res && typeof res.balance === 'number') {
-          lastBalance = res.balance;
+    let needFreshBalance = false;
+    beginCoinWrite();
+    try {
+      for (const head of items) {
+        try {
+          const res = await api.post<RaceSyncResponse>('/sync/race', head.payload);
+          finished.add(head.idempotencyKey);
+          drained++;
+          if (res && res.duplicate === true) {
+            lastBalance = null;
+            needFreshBalance = true;
+          } else if (res && typeof res.balance === 'number') {
+            lastBalance = res.balance;
+            needFreshBalance = false;
+          }
+        } catch (err: any) {
+          const status = err?.status;
+          if (typeof status === 'number' && status >= 400 && status < 500 && status !== 401) {
+            // Permanent rejection — drop, don't block subsequent items.
+            finished.add(head.idempotencyKey);
+            continue;
+          }
+          // 401 / 5xx / network — try again later.
+          break;
         }
-        items.shift();
-        drained++;
-      } catch (err: any) {
-        const status = err?.status;
-        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 401) {
-          // Permanent rejection — drop, don't block subsequent items.
-          items.shift();
-          continue;
-        }
-        // 401 / 5xx / network — try again later.
-        break;
       }
+    } finally {
+      endCoinWrite();
     }
 
-    await writeQueue(items);
+    if (finished.size > 0) {
+      const latest = await readQueue();
+      await writeQueue(latest.filter((i) => !finished.has(i.idempotencyKey)));
+    }
+    if (needFreshBalance) {
+      lastBalance = await fetchAuthoritativeBalance();
+    }
     return { drained, balance: lastBalance };
   } finally {
     flushInFlight = false;
