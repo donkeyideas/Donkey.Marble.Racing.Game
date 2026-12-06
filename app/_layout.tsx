@@ -12,7 +12,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
 import { scheduleIfAlreadyPermitted } from '../utils/eventNotifications';
-import { loadCachedConfig, fetchRemoteConfig } from '../lib/remoteConfig';
+import { loadCachedConfig, fetchRemoteConfig, isRewardedAdsEnabled } from '../lib/remoteConfig';
 import { fetchAllLiveOps } from '../lib/liveOps';
 import { onAuthStateChanged, configureGoogleSignIn } from '../lib/firebase-auth';
 import { registerForPushNotifications, unregisterPushNotifications } from '../lib/pushRegistration';
@@ -207,12 +207,23 @@ export default function RootLayout() {
         });
       }
       // Initialise Google Mobile Ads once the app frame is stable, then
-      // start pre-loading a rewarded ad in the background so the Store's
-      // "Watch ad for coins" tile can show one instantly when the player
-      // opens it. Wrapped in try/catch — a missing native module or
-      // network failure must never crash the boot path.
+      // start pre-loading a rewarded ad in the background so the Lobby's
+      // "Watch ad for coins" card can show one instantly. Wrapped in
+      // try/catch — a missing native module or network failure must never
+      // crash the boot path.
+      //
+      // Only when the feature is switched on (remote flag
+      // feature_rewarded_ads, off by default). This used to run on every
+      // launch regardless: the SDK was started and an ad requested that no
+      // screen could ever show. Besides the wasted startup work, requests
+      // that are never shown drag down the AdMob show rate for the ad unit.
+      // The Lobby repeats this when it sees the flag, to cover a flag that
+      // arrives after this point.
       (async () => {
         try {
+          await loadCachedConfig();
+          await fetchRemoteConfig();
+          if (!isRewardedAdsEnabled()) return;
           await initRewardedAds();
           loadRewardedAd();
         } catch {

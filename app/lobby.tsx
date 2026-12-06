@@ -24,6 +24,7 @@ import MarbleDot from '../components/MarbleDot';
 import CoinPill from '../components/CoinPill';
 import { pollSupportReplies, readBannerDismissedCount, writeBannerDismissedCount } from '../lib/supportNotifier';
 import { isRewardedAdsEnabled } from '../lib/remoteConfig';
+import { initRewardedAds, loadRewardedAd } from '../utils/rewardedAds';
 
 /* The lobby has no real scheduled-race backend feed, so the "featured"
  * race rotation is derived deterministically from today's date — every
@@ -96,6 +97,13 @@ export default function LobbyScreen() {
   const lastAdDate = useGameStore((s) => s.lastAdDate);
   const claimRewardedAd = useGameStore((s) => s.claimRewardedAd);
   const adsEnabled = isRewardedAdsEnabled();
+  // The ads SDK is only started when the feature is on (see app/_layout.tsx).
+  // If the flag was not known yet at launch, start it when this card appears
+  // so the first tap has an ad ready. Both calls are idempotent.
+  useEffect(() => {
+    if (!adsEnabled) return;
+    initRewardedAds().then(() => loadRewardedAd()).catch(() => {});
+  }, [adsEnabled]);
   const todayUtc = new Date().toISOString().slice(0, 10);
   const adsToday = lastAdDate === todayUtc ? adsWatchedToday : 0;
   const adsCapReached = adsToday >= 5;
