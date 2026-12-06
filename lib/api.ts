@@ -41,7 +41,11 @@ export class ApiError extends Error {
 
 const FETCH_TIMEOUT_MS = 6000;
 
-async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  timeoutMs: number = FETCH_TIMEOUT_MS,
+): Promise<T> {
   const token = await getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -49,7 +53,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   };
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   let res: Response;
   try {
@@ -110,8 +114,9 @@ export interface SupportTicketDetail {
 
 export const api = {
   get: <T>(path: string) => apiFetch<T>(path),
-  post: <T>(path: string, body: unknown) =>
-    apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) }),
+  /** `timeoutMs` overrides the 6s default for calls known to be slow. */
+  post: <T>(path: string, body: unknown, timeoutMs?: number) =>
+    apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs),
 
   registerPushToken: (token: string, platform: 'ios' | 'android') =>
     apiFetch<{ updated: boolean }>('/push-token', {

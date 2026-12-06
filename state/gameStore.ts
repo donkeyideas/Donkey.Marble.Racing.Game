@@ -17,6 +17,10 @@ import {
 } from '../data/nationalRaces';
 import { syncRaceResult, syncPurchase, syncPlayerState } from '../lib/sync';
 import { applyEconomyAction, EconomyAction, EconomyResult } from '../lib/economy';
+import { fetchAuthoritativeBalance } from '../lib/balance';
+import {
+  addPendingPurchase, retryPendingPurchases as retryPendingPurchaseQueue, isRetriablePurchaseFailure,
+} from '../lib/pendingPurchases';
 import { showRewardedAd } from '../utils/rewardedAds';
 
 /**
@@ -65,7 +69,6 @@ async function applyEconomyActionWithRollback(
   return res;
 }
 import { getConfig, fetchRemoteConfig, loadCachedConfig, getXpPerLevel } from '../lib/remoteConfig';
-import { getPromoMultiplier } from '../lib/liveOps';
 import { ACHIEVEMENTS, AchievementCheckState } from '../data/achievements';
 import {
   ChallengeProgress, ChallengeCheckState,
@@ -551,7 +554,7 @@ interface GameState {
     track: 'premium' | 'plus',
     purchaseToken: string,
     storeProductId: string,
-  ) => Promise<{ success: boolean; error?: string }>;
+  ) => Promise<{ success: boolean; error?: string; pending?: boolean }>;
 
   // Structured Season
   season: SeasonState | null;
@@ -605,7 +608,21 @@ interface GameState {
     packId: string,
     purchaseToken: string,
     storeProductId: string,
-  ) => Promise<{ success: boolean; coins?: number; error?: string }>;
+  ) => Promise<{ success: boolean; coins?: number; error?: string; pending?: boolean }>;
+  /**
+   * Daily-limit check for a coin pack. MUST be called before the store is
+   * asked to charge the player — once the store has charged, the purchase
+   * is always honoured (see purchaseCoinPack).
+   */
+  canBuyCoinPack: (packId: string) => { ok: true } | { ok: false; reason: string };
+  /**
+   * Re-send purchases that were charged by the store but never confirmed by
+   * the server (see lib/pendingPurchases.ts) and apply the ones that go
+   * through. Safe to call any time; returns how many were confirmed.
+   */
+  retryPendingPurchases: () => Promise<number>;
+  /** Internal: apply a coin purchase the server has confirmed. Returns coins credited. */
+  applyConfirmedCoinPurchase: (pack: CoinPack, coinsBefore: number, duplicate: boolean) => Promise<number>;
 
   /* Rewarded-ads counter — NON-persisted. The server is the source of
    * truth for the per-day cap; these locals are only used to keep the UI
@@ -1189,6 +1206,16 @@ export const useGameStore = create<GameState>()(
     });
     if (!syncResult.ok) {
       if (__DEV__) console.warn('[purchaseSeasonPass] server rejected', syncResult.message);
+      if (isRetriablePurchaseFailure(syncResult.status)) {
+        // Charged by the store but not confirmed by our server yet: keep
+        // the token and retry (launch / reconnect / next store visit).
+        await addPendingPurchase({
+          packId: track === 'premium' ? 'season_pass' : 'season_pass_premium',
+          productId: storeProductId,
+          purchaseToken,
+        });
+        return { success: false, pending: true, error: PURCHASE_PENDING_MESSAGE };
+      }
       return { success: false, error: `Verification failed: ${syncResult.message}` };
     }
 
@@ -2168,35 +2195,39 @@ export const useGameStore = create<GameState>()(
   storeCoinsPurchasedToday: 0,
   storeLastPurchaseDate: '',
 
-  purchaseCoinPack: async (packId, purchaseToken, storeProductId) => {
-    const { coinHistory, storePurchasesToday, storeCoinsPurchasedToday, storeLastPurchaseDate } = get();
+  canBuyCoinPack: (packId) => {
+    const { storePurchasesToday, storeCoinsPurchasedToday, storeLastPurchaseDate } = get();
     const today = new Date().toISOString().slice(0, 10);
-
-    // Reset daily limits if new day
     const isNewDay = storeLastPurchaseDate !== today;
     const purchasesToday = isNewDay ? 0 : storePurchasesToday;
     const coinsPurchasedToday = isNewDay ? 0 : storeCoinsPurchasedToday;
 
+    // Same pack list the store screen renders, so the limit is judged on the
+    // amount the player is shown.
+    const pack = getCoinPacks().find((p) => p.id === packId);
+    if (!pack) return { ok: false, reason: 'Invalid pack' };
+    if (purchasesToday >= getMaxDailyPurchases()) {
+      return { ok: false, reason: `Daily limit reached (${getMaxDailyPurchases()} purchases per day)` };
+    }
+    if (coinsPurchasedToday + pack.coins > getMaxDailyCoins()) {
+      return { ok: false, reason: `Would exceed daily coin limit (${getMaxDailyCoins().toLocaleString()} coins/day)` };
+    }
+    return { ok: true };
+  },
+
+  purchaseCoinPack: async (packId, purchaseToken, storeProductId) => {
+    /* This runs AFTER the store has charged the player (it is called from
+     * the store SDK's purchase listener). From here on the purchase is
+     * honoured, full stop.
+     *
+     * The daily-limit checks used to live in this function. They ran after
+     * the charge, and the listener finishes (consumes) the transaction
+     * whatever this returns — so a purchase that tripped a limit here took
+     * the player's money and granted nothing. The limits are now enforced
+     * where they belong, before the store is asked to charge:
+     * canBuyCoinPack(), used by the store screen. */
     const pack = COIN_PACKS.find(p => p.id === packId);
     if (!pack) return { success: false, error: 'Invalid pack' };
-
-    if (purchasesToday >= getMaxDailyPurchases()) {
-      return { success: false, error: `Daily limit reached (${getMaxDailyPurchases()} purchases per day)` };
-    }
-
-    /* Compute the post-promo grant BEFORE the daily-cap check. Previously
-     * the cap used `pack.coins` (the base amount) while the player actually
-     * received `pack.coins * coinMultiplier` from any active double_coins
-     * promo. A player could blow the 25k/day cap by 2x simply by buying
-     * during a promo — the cap check passed because base pack.coins fit
-     * under the cap, but the credited amount didn't. Fixed by sizing the
-     * cap check off the actual amount we're about to credit. */
-    const coinMultiplier = getPromoMultiplier('double_coins');
-    const grantedCoins = Math.round(pack.coins * coinMultiplier);
-
-    if (coinsPurchasedToday + grantedCoins > getMaxDailyCoins()) {
-      return { success: false, error: `Would exceed daily coin limit (${getMaxDailyCoins().toLocaleString()} coins/day)` };
-    }
 
     // Server verifies the store purchase token before granting coins. The
     // store-side purchase flow (request + listener) lives in app/store.tsx;
@@ -2208,36 +2239,77 @@ export const useGameStore = create<GameState>()(
       return { success: false, error: 'Missing purchase token — purchase not verified' };
     }
 
+    const coinsBefore = get().coins;
     const syncResult = await syncPurchase({
       productId: storeProductId,
       purchaseToken,
     });
     if (!syncResult.ok) {
       if (__DEV__) console.warn('[purchaseCoinPack] server rejected', syncResult.message);
+      if (isRetriablePurchaseFailure(syncResult.status)) {
+        // Paid, but we could not reach / hear back from our server. Keep the
+        // token; it is retried on launch, reconnect and the next store visit.
+        await addPendingPurchase({ packId, productId: storeProductId, purchaseToken });
+        return { success: false, pending: true, error: PURCHASE_PENDING_MESSAGE };
+      }
       return { success: false, error: `Verification failed: ${syncResult.message}` };
     }
 
-    const newCoinHistory = [...coinHistory, {
+    const credited = await get().applyConfirmedCoinPurchase(pack, coinsBefore, syncResult.duplicate);
+    return { success: true, coins: credited };
+  },
+
+  applyConfirmedCoinPurchase: async (pack, coinsBefore, duplicate) => {
+    /* The server grants its own canonical amount for the pack. The balance
+     * shown must be the server's, not a number computed here: this used to
+     * add `pack.coins x promo multiplier` locally, but the server applies no
+     * multiplier, so during a "double coins" promo the phone showed coins
+     * the server never granted and would not let the player bet. */
+    const fresh = await fetchAuthoritativeBalance();
+    const state = get();
+    const today = new Date().toISOString().slice(0, 10);
+    const isNewDay = state.storeLastPurchaseDate !== today;
+
+    // What actually arrived. If the balance could not be fetched, assume the
+    // server's canonical grant (COIN_PACKS mirrors it) unless the server said
+    // this order had already been credited.
+    const credited =
+      fresh !== null && fresh - coinsBefore >= pack.coins
+        ? fresh - coinsBefore
+        : pack.coins;
+    const newCoins =
+      fresh !== null ? fresh : duplicate ? state.coins : state.coins + pack.coins;
+
+    const newCoinHistory = [...state.coinHistory, {
       type: 'purchase' as const,
-      amount: grantedCoins,
-      description: coinMultiplier > 1
-        ? `Purchased ${grantedCoins.toLocaleString()} coins (${pack.price}) — ${coinMultiplier}x promo!`
-        : `Purchased ${pack.coins.toLocaleString()} coins (${pack.price})`,
+      amount: credited,
+      description: `Purchased ${credited.toLocaleString()} coins (${pack.price})`,
       timestamp: Date.now(),
     }];
     while (newCoinHistory.length > 200) newCoinHistory.shift();
 
     set({
-      coins: get().coins + grantedCoins,
+      coins: newCoins,
       coinHistory: newCoinHistory,
-      storePurchasesToday: purchasesToday + 1,
-      // Track the post-promo grant against the daily cap so subsequent
-      // purchases see the real amount credited today, not the base pack.coins.
-      storeCoinsPurchasedToday: coinsPurchasedToday + grantedCoins,
+      storePurchasesToday: (isNewDay ? 0 : state.storePurchasesToday) + 1,
+      storeCoinsPurchasedToday: (isNewDay ? 0 : state.storeCoinsPurchasedToday) + credited,
       storeLastPurchaseDate: today,
     });
+    return credited;
+  },
 
-    return { success: true, coins: grantedCoins };
+  retryPendingPurchases: async () => {
+    return retryPendingPurchaseQueue(async (p, duplicate) => {
+      if (p.packId === 'season_pass' || p.packId === 'season_pass_premium') {
+        const track = p.packId === 'season_pass' ? 'premium' : 'plus';
+        // Never downgrade: plus already includes premium.
+        if (get().passTrack !== 'plus') set({ passTrack: track });
+        return;
+      }
+      const pack = COIN_PACKS.find((c) => c.id === p.packId);
+      if (!pack) return;
+      await get().applyConfirmedCoinPurchase(pack, get().coins, duplicate);
+    });
   },
 
   // ── Rewarded Ads ──

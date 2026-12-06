@@ -65,6 +65,8 @@ export default function StoreScreen() {
   const coins = useGameStore((s) => s.coins);
   const purchaseCoinPack = useGameStore((s) => s.purchaseCoinPack);
   const purchaseSeasonPass = useGameStore((s) => s.purchaseSeasonPass);
+  const canBuyCoinPack = useGameStore((s) => s.canBuyCoinPack);
+  const retryPendingPurchases = useGameStore((s) => s.retryPendingPurchases);
   const passTrack = useGameStore((s) => s.passTrack);
   const storePurchasesToday = useGameStore((s) => s.storePurchasesToday);
   const storeCoinsPurchasedToday = useGameStore((s) => s.storeCoinsPurchasedToday);
@@ -89,6 +91,13 @@ export default function StoreScreen() {
   const maxPurchases = getConfig().maxDailyPurchases;
   const maxCoinsPerDay = getConfig().maxDailyCoins;
   const capPercent = maxPurchases > 0 ? Math.round((purchasesUsed / maxPurchases) * 100) : 0;
+
+  // Purchases the store charged for earlier but our server never confirmed
+  // (lost connection, timeout). Opening the store is a natural moment to try
+  // them again; the server de-duplicates, so this cannot grant twice.
+  useEffect(() => {
+    retryPendingPurchases().catch(() => {});
+  }, [retryPendingPurchases]);
 
   // Initialize IAP connection
   useEffect(() => {
@@ -169,8 +178,10 @@ export default function StoreScreen() {
         setSuccessPack(packId);
         setTimeout(() => setSuccessPack(null), 2000);
       } else if (serverError) {
+        // Includes the "payment received, will be added automatically"
+        // notice for purchases queued for retry; give it time to be read.
         setErrorMsg(serverError);
-        setTimeout(() => setErrorMsg(null), 4000);
+        setTimeout(() => setErrorMsg(null), 8000);
       }
 
       await finalize();
@@ -197,6 +208,20 @@ export default function StoreScreen() {
       setErrorMsg('Store not available in this build. Use a dev build for purchases.');
       setTimeout(() => setErrorMsg(null), 3000);
       return;
+    }
+
+    /* Daily limits are checked HERE, before the store charges. They used
+     * to be checked only after the charge (inside purchaseCoinPack), where
+     * a failed check kept the player's money and granted nothing. The pack
+     * buttons are disabled by the same rule; this covers any other path. */
+    const isCoinPack = packId !== 'season_pass' && packId !== 'season_pass_premium';
+    if (isCoinPack) {
+      const allowed = canBuyCoinPack(packId);
+      if (!allowed.ok) {
+        setErrorMsg(allowed.reason);
+        setTimeout(() => setErrorMsg(null), 4000);
+        return;
+      }
     }
 
     setPurchasing(packId);
@@ -325,7 +350,8 @@ export default function StoreScreen() {
             const style = PACK_STYLES[pack.id];
             const isSuccess = successPack === pack.id;
             const isPurchasing = purchasing === pack.id;
-            const isDisabled = isPurchasing || purchasesUsed >= maxPurchases || coinsUsed + pack.coins > maxCoinsPerDay;
+            // Same rule handlePurchase applies before charging (store.canBuyCoinPack).
+            const isDisabled = isPurchasing || !canBuyCoinPack(pack.id).ok;
 
             return (
               <Pressable

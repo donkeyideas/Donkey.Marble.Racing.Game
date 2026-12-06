@@ -105,6 +105,9 @@ interface PurchaseSyncResponse {
   duplicate?: boolean;
 }
 
+/** Receipt verification round-trips to Apple / Google on the server. */
+const PURCHASE_SYNC_TIMEOUT_MS = 25_000;
+
 /**
  * Send a verified store purchase to the server. Server re-verifies the
  * token against Google Play / App Store before recording. Returns success
@@ -119,16 +122,24 @@ export async function syncPurchase(data: {
   productId: string;
   /** Token from the store SDK after a successful purchase. */
   purchaseToken: string;
-}): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+}): Promise<{ ok: true; duplicate: boolean } | { ok: false; status: number; message: string }> {
   if (!data.purchaseToken) {
     return { ok: false, status: 400, message: 'Missing purchaseToken' };
   }
   const token = await getToken();
   if (!token) return { ok: false, status: 401, message: 'Not signed in' };
 
+  beginCoinWrite();
   try {
-    await api.post<PurchaseSyncResponse>('/sync/purchase', data);
-    return { ok: true };
+    /* The server verifies the receipt with Apple / Google before it
+     * answers, which regularly takes longer than the 6s default used for
+     * ordinary calls. Timing out here told a player who had just been
+     * charged that "verification failed" while the server went on to
+     * credit the coins anyway. */
+    const res = await api.post<PurchaseSyncResponse>('/sync/purchase', data, PURCHASE_SYNC_TIMEOUT_MS);
+    // `duplicate` = this store order was already credited by an earlier
+    // call; the server granted nothing this time.
+    return { ok: true, duplicate: res?.duplicate === true };
   } catch (err: any) {
     /* api.post throws ApiError (lib/api.ts), which exposes `.status` and
      * `.message` directly — NOT an axios-style { response: { status, data } }
@@ -138,6 +149,8 @@ export async function syncPurchase(data: {
     const status: number = err?.status ?? 0;
     const message: string = err?.message ?? 'Purchase sync failed';
     return { ok: false, status, message };
+  } finally {
+    endCoinWrite();
   }
 }
 

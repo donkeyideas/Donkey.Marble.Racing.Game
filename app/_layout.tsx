@@ -111,6 +111,21 @@ export default function RootLayout() {
       })
       .catch(() => {});
     reconcileLocalBalanceOnce().catch(() => {});
+    // Purchases charged by the store but never confirmed by our server
+    // (connection lost mid-purchase). See lib/pendingPurchases.ts. Applying
+    // one writes to the store (coins / pass tier), so wait for the persisted
+    // state to load first — otherwise hydration would overwrite the result.
+    const retryPurchases = () => {
+      useGameStore.getState().retryPendingPurchases().catch(() => {});
+    };
+    if (useGameStore.persist.hasHydrated()) {
+      retryPurchases();
+    } else {
+      const unsubPurchaseHydration = useGameStore.persist.onFinishHydration(() => {
+        unsubPurchaseHydration();
+        retryPurchases();
+      });
+    }
 
     // (Rapier init now happens after loadCachedConfig above, so the
     // remote-config flag can gate it on first launch.)
@@ -130,6 +145,7 @@ export default function RootLayout() {
         })
         .catch(() => {});
       reconcileLocalBalanceOnce().catch(() => {});
+      useGameStore.getState().retryPendingPurchases().catch(() => {});
     });
 
     const unsubAuth = onAuthStateChanged((user) => {
