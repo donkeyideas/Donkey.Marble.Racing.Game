@@ -43,8 +43,6 @@ export default function SeasonScreen() {
   const seedPlayoffs = useGameStore((s) => s.seedPlayoffs);
   const checkDailyStreak = useGameStore((s) => s.checkDailyStreak);
   const dailyStreak = useGameStore((s) => s.dailyStreak);
-  const betsToday = useGameStore((s) => s.betsToday);
-  const lastBetDate = useGameStore((s) => s.lastBetDate);
   const bestStreak = useGameStore((s) => s.bestStreak);
   const totalWins = useGameStore((s) => s.totalWins);
   const lifetimeRaces = useGameStore((s) => s.totalRaces);
@@ -171,11 +169,6 @@ export default function SeasonScreen() {
     .sort((a, b) => b.points - a.points || b.wins - a.wins);
 
   const isFranchise = season.seasonMode === 'franchise';
-
-  // ── Bet limit (daily cap of 10) ──
-  const DAILY_BET_CAP = 10;
-  const today = new Date().toISOString().slice(0, 10);
-  const betsUsedToday = lastBetDate === today ? Math.min(betsToday, DAILY_BET_CAP) : 0;
 
   // ── Today's races — derived from the season schedule. There is no
   // real-time clock for races, so we surface the schedule's weeks as the
@@ -308,21 +301,6 @@ export default function SeasonScreen() {
               </View>
             </View>
           )}
-
-          {/* ===== BET LIMIT STRIP ===== */}
-          <View style={styles.betLimitStrip}>
-            <View style={styles.betDotsRow}>
-              {Array.from({ length: DAILY_BET_CAP }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[styles.betPip, i < betsUsedToday && styles.betPipUsed]}
-                />
-              ))}
-            </View>
-            <Text style={styles.betLimitText}>
-              {betsUsedToday} / {DAILY_BET_CAP} bets used today
-            </Text>
-          </View>
 
           {/* ===== TODAY'S RACES ===== */}
           <Text style={styles.sectionTitle}>TODAY'S RACES</Text>

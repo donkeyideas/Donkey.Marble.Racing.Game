@@ -53,3 +53,7 @@ service-account*.json
 
 # local build output
 /build
+
+# Financial forecast — keep out of the repo
+*.xlsx
+~$*

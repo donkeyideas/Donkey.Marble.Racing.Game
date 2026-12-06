@@ -663,13 +663,11 @@ export default function BettingScreen() {
           );
         })()}
 
-        {/* Footer */}
-        {/* betsToday is only reset when the next bet is placed, so on a new
-            day it still holds yesterday's count until then; and nothing
-            stops a player at 10, so the raw number could read "14 of 10".
-            Same clamped, date-checked figure the season screen shows. */}
+        {/* Footer — informational count only. The old "X of 10" implied a
+            daily bet limit that was never enforced; we want players racing
+            more, not fewer, so just show today's count. */}
         <Text style={styles.footerText}>
-          {lastBetDate === new Date().toISOString().slice(0, 10) ? Math.min(betsToday, 10) : 0} of 10 bets today
+          {lastBetDate === new Date().toISOString().slice(0, 10) ? betsToday : 0} bets today
         </Text>
       </View>
     </LinearGradient>
