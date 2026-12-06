@@ -184,10 +184,12 @@ function oddsForRace(edge: number): Record<string, number> {
   return odds;
 }
 function winBetReturn(order: string[], pick: string, odds: Record<string, number>): number {
+  // Mirrors app/race.tsx handleEnd: decimal odds (total return, stake
+  // included) on 1st; small partial returns on place/show.
   const place = order.indexOf(pick) + 1;
-  if (place === 1) return 1 + odds[pick];
-  if (place === 2) return 1.5;
-  if (place === 3) return 1.25;
+  if (place === 1) return odds[pick];
+  if (place === 2) return 0.4;
+  if (place === 3) return 0.2;
   return 0;
 }
 const edge = DEFAULT_CONFIG.betHouseEdge ?? 0.1;

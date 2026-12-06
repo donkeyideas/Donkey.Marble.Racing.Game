@@ -646,7 +646,7 @@ export default function RaceScreen() {
         const match = p[0].marble.id === exactaPicks[0].id && p[1].marble.id === exactaPicks[1].id;
         if (match) {
           const mult = (odds[exactaPicks[0].id] || 2) * (odds[exactaPicks[1].id] || 2) * 0.5;
-          payout = betAmount + Math.round(betAmount * mult);
+          payout = Math.round(betAmount * mult); // decimal odds: total return, stake included
           won = true;
         }
       } else if (betType === 'trifecta' && exactaPicks.length >= 3) {
@@ -656,14 +656,19 @@ export default function RaceScreen() {
                    && p[2].marble.id === exactaPicks[2].id;
         if (match) {
           const mult = (odds[exactaPicks[0].id] || 2) * (odds[exactaPicks[1].id] || 2) * (odds[exactaPicks[2].id] || 2) * 0.3;
-          payout = betAmount + Math.round(betAmount * mult);
+          payout = Math.round(betAmount * mult); // decimal odds: total return, stake included
           won = true;
         }
       } else {
-        // Standard win bet
-        if (playerPlacement === 1) payout = betAmount + Math.round(betAmount * playerOdds);
-        else if (playerPlacement === 2) payout = betAmount + Math.round(betAmount * 0.5);
-        else if (playerPlacement === 3) payout = betAmount + Math.round(betAmount * 0.25);
+        // Standard win bet. `playerOdds` are DECIMAL odds — the TOTAL return
+        // multiple, stake already included — so 1st pays odds×stake, NOT
+        // stake + odds×stake (that was the ~1-extra-stake overpay the audit
+        // flagged). 2nd/3rd are small partial returns. Combined with odds now
+        // derived from real win rates, a win bet returns ~90-95 per 100 staked
+        // (was ~150). Tuned via `npm run simulate`.
+        if (playerPlacement === 1) payout = Math.round(betAmount * playerOdds);
+        else if (playerPlacement === 2) payout = Math.round(betAmount * 0.4);
+        else if (playerPlacement === 3) payout = Math.round(betAmount * 0.2);
         won = playerPlacement >= 1 && playerPlacement <= 3;
       }
     }
