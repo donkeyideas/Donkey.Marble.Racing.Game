@@ -1,0 +1,33 @@
+name: Checks
+
+# Fast correctness gate on every push / PR (ubuntu, no native build — cheap and
+# quick, complements the macOS EAS build workflows):
+#   1. TypeScript compiles with zero errors.
+#   2. The economy guard (no direct coin mutations) passes.
+#   3. A betting-economy simulation fails the build if any strategy starts
+#      printing coins or the favourite stops beating the longshot — this locks
+#      in the "make odds real" work so a future engine/odds change can't
+#      silently reintroduce the giveaway.
+
+on:
+  push:
+    branches: [master, main, audit-fixes]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: TypeScript (tsc --noEmit)
+        run: npx tsc --noEmit
+      - name: Economy guard (no direct coin mutations)
+        run: npm run check:economy
+      - name: Betting economy simulation (no coin printing, picking matters)
+        run: npm run simulate -- --ci --races 60 --course gauntlet-1,classic-zigzag-1,ball-pit-run-2

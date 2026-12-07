@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.10",
+    "tsx": "^4.23.15",
     "typescript": "~5.9.2"
   },
   "private": true

@@ -49,6 +49,9 @@ const TIER = opt('tier', 'medium');
 const ONLY = opt('course', '');
 const JSON_OUT = opt('json', '');
 const WANT_STALLS = flag('stalls');
+// CI gate: assert the economy is healthy (no strategy prints coins, favourite
+// beats longshot) and exit non-zero on regression. Used by .github/workflows.
+const CI = args.includes('--ci');
 const budget = (BUDGETS as any)[TIER];
 if (!budget) throw new Error(`Unknown tier "${TIER}" (low | medium | high)`);
 
@@ -195,9 +198,12 @@ const strategies: [string, (o: Record<string, number>) => string][] = [
   ['always the longshot (highest odds)', highestOdds],
 ];
 console.log(`\nBETTING (win bet, house edge ${BET_EDGE}): coins back per 100 staked`);
+const strategyReturns: Record<string, number> = {};
 for (const [name, pick] of strategies) {
   const returns = records.map((r) => winBetReturn(r.order, pick(r.odds), r.odds));
-  console.log(`  ${name.padEnd(36)} ${(100 * mean(returns)).toFixed(1)}`);
+  const per100 = 100 * mean(returns);
+  strategyReturns[name] = per100;
+  console.log(`  ${name.padEnd(36)} ${per100.toFixed(1)}`);
 }
 console.log('  (100 = break even; below 100 the house wins, above 100 the player does)');
 // Does picking matter? The pre-race favourite should win well above chance and
@@ -237,3 +243,32 @@ if (WANT_STALLS) {
   for (const [what, n] of Object.entries(causes).sort((a, b) => b[1] - a[1])) console.log(`  ${what.padEnd(16)} ${n}  (${pct(n / Math.max(1, totalStalls))})`);
 }
 console.log('');
+
+// --- CI gate: fail the build if the betting economy regresses ---
+if (CI) {
+  const problems: string[] = [];
+  // Favourite/longshot per-sample returns are noisy (they hinge on how often
+  // one marble happens to win), so their ceiling is loose — it only catches an
+  // egregious giveaway like the baseline longshot's 171 per 100.
+  const PRINT_CEILING = 140;
+  // "Random marble" averages over the whole field, so it has low variance and
+  // is the stable canary for odds being systemically too generous. Random
+  // betting must lose to the house; anything much over 100 is a real regression.
+  const RANDOM_CEILING = 115;
+  for (const [name, per100] of Object.entries(strategyReturns)) {
+    const ceiling = name.includes('random') ? RANDOM_CEILING : PRINT_CEILING;
+    if (per100 > ceiling) {
+      problems.push(`strategy "${name}" returns ${per100.toFixed(1)} per 100 (> ${ceiling} — prints coins)`);
+    }
+  }
+  // Picking must matter: the pre-race favourite should win more than the longshot.
+  if (favWin <= longWin) {
+    problems.push(`favourite wins ${pct(favWin / N)} <= longshot ${pct(longWin / N)} — odds inverted / picking meaningless`);
+  }
+  if (problems.length) {
+    console.error('ECONOMY CHECK FAILED:');
+    for (const p of problems) console.error('  - ' + p);
+    process.exit(1);
+  }
+  console.log('ECONOMY CHECK PASSED: no strategy prints coins; favourite beats longshot.');
+}
