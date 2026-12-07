@@ -893,6 +893,11 @@ export function createRaceEngine(configOrOpts?: TrackConfig | RaceEngineOptions,
 
     // Post-step marble processing
     const MAX_SPEED = 15; // velocity cap — higher for natural flow with low air friction
+    // Per-race form bias strength. Each marble carries a `raceBias` (centered on
+    // 0 across the field — see lib/raceForm) that nudges it down (assist) or up
+    // (drag) so finishing ORDER spreads into a real favourite/longshot gap while
+    // overall pacing stays put. Tuned with `npm run simulate`. 0 = no effect.
+    const FORM_ASSIST = 0.0012;
     const SLOT_H = 26;    // slot height in engine units, matches trackVisuals.slotH = ex(26)
     marbleBodies.forEach(({ body, data }) => {
       // Finished marbles run on PURE physics from here — gravity pulls them
@@ -919,6 +924,15 @@ export function createRaceEngine(configOrOpts?: TrackConfig | RaceEngineOptions,
           x: (Math.random() - 0.5) * 0.0003 * body.mass,
           y: 0,
         });
+      }
+
+      // Per-race FORM bias — makes betting odds mean something. `raceBias` is
+      // centered on 0 across the field (lib/raceForm), so this gives above-form
+      // marbles a slight downward assist and below-form ones a drag, shifting
+      // finishing order without changing overall pacing.
+      const rb = (data as any).raceBias;
+      if (rb) {
+        Matter.Body.applyForce(body, body.position, { x: 0, y: rb * FORM_ASSIST * body.mass });
       }
 
       // No stuck-kick. Marbles can't sleep (sleepThreshold = Infinity), so

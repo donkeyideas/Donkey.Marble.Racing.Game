@@ -814,10 +814,17 @@ export default function RaceScreen() {
       raceMarbles = raceMarbles.map(m => getSkinnedMarble(m, equippedSkins));
     }
 
+    // Attach this race's form bias (from the same source as the betting odds —
+    // lib/raceForm) so the physics makes the favourite win more often. Keyed by
+    // marble id, so it applies regardless of which marbles/stats are racing.
+    const raceBias = useGameStore.getState().getRaceBias();
+    const withBias = (list: typeof MARBLES) =>
+      list.map(m => ({ ...m, raceBias: raceBias[m.id] ?? 0 }));
+
     const playerPickId = useGameStore.getState().selectedMarble?.id;
     const eng = createRaceEngine({
       config: trackConfig,
-      raceMarbles: raceMarbles ? raceMarbles : MARBLES.map(m => getSkinnedMarble(m, equippedSkins)),
+      raceMarbles: withBias(raceMarbles ? raceMarbles : MARBLES.map(m => getSkinnedMarble(m, equippedSkins))),
       onHaptic: (type: HapticType, marbleId: string) => {
         if (!playerPickId || marbleId === playerPickId) {
           triggerRaceHaptic(type);

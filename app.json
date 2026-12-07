@@ -3,7 +3,7 @@
     "name": "Donkey Marble Racing",
     "slug": "DonkeyMarbleRacing",
     "owner": "donkeyideas",
-    "version": "1.0.11",
+    "version": "1.0.12",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

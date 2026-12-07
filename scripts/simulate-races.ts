@@ -35,6 +35,7 @@ import { ALL_COURSES } from '../data/courses';
 import { MARBLES } from '../theme';
 import { BUDGETS } from '../utils/perfBudget';
 import { DEFAULT_CONFIG } from '../lib/remoteConfig';
+import { computeRaceForm } from '../lib/raceForm';
 
 // ---------------------------------------------------------------- args
 const args = process.argv.slice(2);
@@ -57,9 +58,13 @@ const MAX_FRAMES = 80 * 60;        // engine force-finishes at 70s
 const FROZEN_MS = 3000, FROZEN_PX = 4;       // "stuck" as a player sees it
 const STALL_MS = 5000, STALL_PROGRESS_PX = 15; // no downward progress
 
+const BET_EDGE = DEFAULT_CONFIG.betHouseEdge ?? 0.1;
+
 interface RaceRecord {
   course: string; order: string[]; winnerMs: number; totalMs: number;
   sweep: boolean; forced: number; frozen: number; stalls: string[];
+  odds: Record<string, number>;
+  bias: Record<string, number>;
 }
 
 // ------------------------------------------------- what is near a point
@@ -87,7 +92,10 @@ function nearestElement(track: any, obstacles: any[], x: number, y: number): str
 function runRace(courseId: string, trackType: string): RaceRecord {
   const track = buildTrack(trackType);
   const obstacles = WANT_STALLS ? repairObstaclePinches(track) : [];
-  const eng = createRaceEngine({ config: track, raceMarbles: MARBLES, onHaptic: undefined, perfBudget: budget } as any);
+  // Per-race form → engine bias + honest odds (shared with the game via lib/raceForm).
+  const { bias, odds } = computeRaceForm(MARBLES as any, { edge: BET_EDGE });
+  const raceMarbles = (MARBLES as any[]).map((m) => ({ ...m, raceBias: bias[m.id] }));
+  const eng = createRaceEngine({ config: track, raceMarbles, onHaptic: undefined, perfBudget: budget } as any);
   for (let i = 0; i < COUNTDOWN_FRAMES; i++) eng.step(FRAME);
   eng.releaseGate();
 
@@ -120,7 +128,7 @@ function runRace(courseId: string, trackType: string): RaceRecord {
   const rec: RaceRecord = {
     course: courseId, order: pos.map((p: any) => p.marble.id),
     winnerMs: Math.round(pos[0].time), totalMs: Math.round(st.elapsed),
-    sweep, forced, frozen: frozen.size, stalls,
+    sweep, forced, frozen: frozen.size, stalls, odds, bias,
   };
   eng.destroy();
   return rec;
@@ -169,42 +177,44 @@ const chi = ids.reduce((s: number, id: string) => s + (wins[id] - expected) ** 2
 console.log(`  chi-square vs equal chances: ${chi.toFixed(1)} (above 14.1 = real differences at 95% confidence)`);
 console.log(`  sampling noise on a win%: +/-${(1.96 * Math.sqrt(0.125 * 0.875 / N) * 100).toFixed(1)} points`);
 
-// Betting: the game's own odds formula (state/gameStore.ts calculateOdds)
-// and win-bet payout rules (app/race.tsx handleEnd), default house edge.
-function oddsForRace(edge: number): Record<string, number> {
-  const strength: Record<string, number> = {};
-  for (const m of MARBLES as any[]) {
-    const base = m.stats.speed * 2.5 + m.stats.luck * 2 + m.stats.power + m.stats.bounce;
-    strength[m.id] = (base * (0.5 + Math.random())) ** 1.8;
-  }
-  const sum = Object.values(strength).reduce((s, v) => s + v, 0);
-  const mult = Math.max(0, Math.min(1, 1 - edge));
-  const odds: Record<string, number> = {};
-  for (const id of ids) odds[id] = Math.round(Math.max(1.5, Math.min(12, (1 / (strength[id] / sum)) * mult)) * 10) / 10;
-  return odds;
-}
+// Betting: each race's REAL odds (lib/raceForm — identical to the game) plus
+// the win-bet payout from app/race.tsx handleEnd. Odds and race share the same
+// per-race form, so these returns reflect the true edge players experience.
 function winBetReturn(order: string[], pick: string, odds: Record<string, number>): number {
-  // Mirrors app/race.tsx handleEnd: decimal odds (total return, stake
-  // included) on 1st; small partial returns on place/show.
   const place = order.indexOf(pick) + 1;
-  if (place === 1) return odds[pick];
+  if (place === 1) return odds[pick]; // decimal odds (total return, stake included)
   if (place === 2) return 0.4;
   if (place === 3) return 0.2;
   return 0;
 }
-const edge = DEFAULT_CONFIG.betHouseEdge ?? 0.1;
+const lowestOdds = (o: Record<string, number>) => ids.reduce((a, b) => (o[b] < o[a] ? b : a));
+const highestOdds = (o: Record<string, number>) => ids.reduce((a, b) => (o[b] > o[a] ? b : a));
 const strategies: [string, (o: Record<string, number>) => string][] = [
-  ['always the favourite (lowest odds)', (o) => ids.reduce((a: string, b: string) => (o[b] < o[a] ? b : a))],
+  ['always the favourite (lowest odds)', lowestOdds],
   ['a random marble', () => ids[Math.floor(Math.random() * ids.length)]],
-  ['always the longshot (highest odds)', (o) => ids.reduce((a: string, b: string) => (o[b] > o[a] ? b : a))],
+  ['always the longshot (highest odds)', highestOdds],
 ];
-console.log(`\nBETTING (win bet, house-edge setting ${edge}): coins back per 100 staked`);
+console.log(`\nBETTING (win bet, house edge ${BET_EDGE}): coins back per 100 staked`);
 for (const [name, pick] of strategies) {
-  const returns: number[] = [];
-  for (let rep = 0; rep < 5; rep++) for (const r of records) { const o = oddsForRace(edge); returns.push(winBetReturn(r.order, pick(o), o)); }
+  const returns = records.map((r) => winBetReturn(r.order, pick(r.odds), r.odds));
   console.log(`  ${name.padEnd(36)} ${(100 * mean(returns)).toFixed(1)}`);
 }
 console.log('  (100 = break even; below 100 the house wins, above 100 the player does)');
+// Does picking matter? The pre-race favourite should win well above chance and
+// the longshot well below — the whole point of real, form-driven odds.
+const favWin = records.filter((r) => lowestOdds(r.odds) === r.order[0]).length;
+const longWin = records.filter((r) => highestOdds(r.odds) === r.order[0]).length;
+console.log(`  favourite wins ${pct(favWin / N)} of races | longshot wins ${pct(longWin / N)} | equal chance ${pct(1 / ids.length)}`);
+// Measure the convex exponent k so odds can be made honest:
+//   winrate ∝ power^k, power = avg·(1+bias)  →  k = ln(wr_fav/wr_long) / ln((1+bias_fav)/(1+bias_long))
+// Set lib/raceForm ODDS_EXPONENT to this value, then re-run to confirm the three
+// betting strategies flatten toward ~90-95.
+const favBias = mean(records.map((r) => r.bias[lowestOdds(r.odds)]));
+const longBias = mean(records.map((r) => r.bias[highestOdds(r.odds)]));
+const wrFav = favWin / N;
+const wrLong = Math.max(1e-6, longWin / N);
+const kImplied = Math.log(wrFav / wrLong) / Math.log((1 + favBias) / (1 + longBias));
+console.log(`  avg bias: fav ${favBias.toFixed(3)}  long ${longBias.toFixed(3)}  ->  set ODDS_EXPONENT ~= ${kImplied.toFixed(2)}`);
 
 // Per course
 const byCourse = new Map<string, RaceRecord[]>();

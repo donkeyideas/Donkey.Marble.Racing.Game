@@ -77,6 +77,7 @@ async function applyEconomyActionWithRollback(
   return res;
 }
 import { getConfig, fetchRemoteConfig, loadCachedConfig, getXpPerLevel } from '../lib/remoteConfig';
+import { computeRaceForm, RaceForm } from '../lib/raceForm';
 import { ACHIEVEMENTS, AchievementCheckState } from '../data/achievements';
 import {
   ChallengeProgress, ChallengeCheckState,
@@ -650,6 +651,8 @@ interface GameState {
 
   // Odds
   getOdds: () => Record<string, number>;
+  // Per-race physics bias (centered on 0) the engine applies so picking matters.
+  getRaceBias: () => Record<string, number>;
 
   // Achievements & Skins
   achievements: Record<string, { unlockedAt: string }>;
@@ -703,42 +706,14 @@ interface GameState {
 }
 
 // Generate odds with real spread based on weighted stats + season performance + random "form"
-function calculateOdds(standings?: Record<string, { wins: number; losses: number }>): Record<string, number> {
-  const entries = MARBLES.map((m) => {
-    const base = m.stats.speed * 2.5 + m.stats.luck * 2 + m.stats.power + m.stats.bounce;
-    // Factor in season performance if available
-    let performanceBoost = 1;
-    if (standings) {
-      const record = standings[m.id];
-      if (record && (record.wins + record.losses) > 0) {
-        const winRate = record.wins / (record.wins + record.losses);
-        performanceBoost = 0.8 + winRate * 0.4; // 0.8x to 1.2x based on win rate
-      }
-    }
-    // "Form" shifts each marble's strength per session (0.5x - 1.5x)
-    const form = 0.5 + Math.random();
-    return { id: m.id, power: base * form * performanceBoost };
-  });
-
-  // Raise to 1.8 power to amplify differences into real odds spread
-  const boosted = entries.map(e => ({ id: e.id, p: e.power ** 1.8 }));
-  const total = boosted.reduce((s, e) => s + e.p, 0);
-
-  const odds: Record<string, number> = {};
-  /* House edge: payouts pay 1-edge of the fair odds. 0.10 = 10% house
-   * edge → payout multiplier 0.9. Lives in remote config so live-ops
-   * can tighten / loosen margin without an app build. */
-  const edge = getConfig().betHouseEdge ?? 0.10;
-  const payoutMultiplier = Math.max(0, Math.min(1, 1 - edge));
-  boosted.forEach((e) => {
-    const prob = e.p / total;
-    const raw = (1 / prob) * payoutMultiplier;
-    odds[e.id] = Math.round(Math.max(1.5, Math.min(12, raw)) * 10) / 10;
-  });
-  return odds;
-}
-
-let currentOdds = calculateOdds();
+// Per-race form + honest odds come from the shared module (lib/raceForm), so
+// the game and the betting simulator can never diverge (they did before). The
+// SAME per-race form drives both the engine physics (via `bias`, applied in
+// app/race.tsx) and the displayed `odds` — that's what makes picking matter and
+// the odds honest. Recomputed each race in refreshOdds().
+let currentRaceForm: RaceForm = computeRaceForm(MARBLES as any, {
+  edge: getConfig().betHouseEdge ?? 0.1,
+});
 
 // Initialize all marbles at 0-0
 const initialStandings: Record<string, { wins: number; losses: number }> = {};
@@ -1134,7 +1109,7 @@ export const useGameStore = create<GameState>()(
         // Sync the strict 1st-place flag so server-side "wins" analytics aren't
         // inflated by tournament-round survivals.
         won: result.playerWonRace,
-        odds: result.playerPick ? currentOdds[result.playerPick.id] : undefined,
+        odds: result.playerPick ? currentRaceForm.odds[result.playerPick.id] : undefined,
         winnerTime: result.positions[0]?.time,
         modeContext: activeMode.type !== 'bet' && activeMode.type !== 'quick_race' ? activeMode : undefined,
       },
@@ -2592,7 +2567,8 @@ export const useGameStore = create<GameState>()(
     });
   },
 
-  getOdds: () => currentOdds,
+  getOdds: () => currentRaceForm.odds,
+  getRaceBias: () => currentRaceForm.bias,
 
   placeBet: async () => {
     const { coins, betAmount, selectedMarble, betsToday, lastBetDate, coinHistory, activeMode, selectedCourseId, betType, exactaPicks } = get();
@@ -2717,7 +2693,10 @@ export const useGameStore = create<GameState>()(
 
   resetBet: () => {
     const { seasonStandings } = get();
-    currentOdds = calculateOdds(seasonStandings);
+    currentRaceForm = computeRaceForm(MARBLES as any, {
+      standings: seasonStandings,
+      edge: getConfig().betHouseEdge ?? 0.1,
+    });
     set({ selectedMarble: null, betAmount: 100, betType: 'win', exactaPicks: [] });
   },
 
