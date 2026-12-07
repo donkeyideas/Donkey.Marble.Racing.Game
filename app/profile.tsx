@@ -17,9 +17,6 @@ import MarbleDot from '../components/MarbleDot';
 import PrimaryButton from '../components/PrimaryButton';
 import { getXpPerLevel, getConfig } from '../lib/remoteConfig';
 
-// The betting screen caps daily bets at 10 (hard-coded UI constant in
-// app/betting.tsx). Mirror it here so the limit bar stays in sync.
-const MAX_DAILY_BETS = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function startOfToday(): number {
@@ -231,8 +228,6 @@ export default function ProfileScreen() {
   const coinHistory = useGameStore((s) => s.coinHistory);
   const season = useGameStore((s) => s.season);
   const tournaments = useGameStore((s) => s.tournaments);
-  const betsToday = useGameStore((s) => s.betsToday);
-  const lastBetDate = useGameStore((s) => s.lastBetDate);
   const dailyStreak = useGameStore((s) => s.dailyStreak);
   const storePurchasesToday = useGameStore((s) => s.storePurchasesToday);
   const storeCoinsPurchasedToday = useGameStore((s) => s.storeCoinsPurchasedToday);
@@ -268,7 +263,6 @@ export default function ProfileScreen() {
   // Daily-limit usage (reset when the stored date is not today)
   const todayStr = new Date().toISOString().slice(0, 10);
   const cfg = getConfig();
-  const betsUsed = lastBetDate === todayStr ? betsToday : 0;
   const purchasesUsed = storeLastPurchaseDate === todayStr ? storePurchasesToday : 0;
   const coinsBoughtToday = storeLastPurchaseDate === todayStr ? storeCoinsPurchasedToday : 0;
 
@@ -448,12 +442,9 @@ export default function ProfileScreen() {
           {/* ===== DAILY LIMITS ===== */}
           <Text style={styles.sectionHeader}>DAILY LIMITS</Text>
           <View style={styles.sectionCard}>
-            <LimitRow
-              name="Bets Used"
-              used={betsUsed}
-              max={MAX_DAILY_BETS}
-              color="#ffc220"
-            />
+            {/* No "Bets Used" row — the daily bet limit was never enforced and
+                we want players racing more, not watching a quota tick down.
+                Only the real purchase caps are shown here. */}
             <LimitRow
               name="Purchase Transactions"
               used={purchasesUsed}
