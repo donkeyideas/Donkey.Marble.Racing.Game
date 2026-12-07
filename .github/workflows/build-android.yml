@@ -46,8 +46,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # NOTE: android-actions/setup-android@v3 broke against the current runner
+      # image ("Wrong version in preinstalled sdkmanager" -> failed SDK fetch).
+      # ubuntu-latest already ships a full Android SDK at $ANDROID_HOME with
+      # licenses accepted, which the EAS local gradle build uses directly. We
+      # just re-accept licenses defensively (never fail the build on this).
+      - name: Accept Android SDK licenses (use preinstalled SDK)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Install dependencies
         run: npm ci
