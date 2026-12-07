@@ -20,7 +20,6 @@ import { initSessionTracker, startSession, endSession } from '../lib/sessionTrac
 import { startAnalyticsSession, logAppOpen, logScreenView } from '../lib/analytics';
 import { flushEconomyQueue, clearEconomyQueue } from '../lib/syncQueue';
 import { flushRaceSyncQueue, clearRaceSyncQueue } from '../lib/raceSyncQueue';
-import { reconcileLocalBalanceOnce } from '../lib/balanceReconcile';
 import { useGameStore } from '../state/gameStore';
 import { GameModalHost } from '../components/GameModal';
 import { useStableWindowDimensions } from '../utils/useStableDimensions';
@@ -118,7 +117,6 @@ export default function RootLayout() {
         }
       })
       .catch(() => {});
-    reconcileLocalBalanceOnce().catch(() => {});
     // Purchases charged by the store but never confirmed by our server
     // (connection lost mid-purchase). See lib/pendingPurchases.ts. Applying
     // one writes to the store (coins / pass tier), so wait for the persisted
@@ -152,7 +150,6 @@ export default function RootLayout() {
           }
         })
         .catch(() => {});
-      reconcileLocalBalanceOnce().catch(() => {});
       useGameStore.getState().retryPendingPurchases().catch(() => {});
     });
 
@@ -183,7 +180,6 @@ export default function RootLayout() {
             }
           })
           .catch(() => {});
-        reconcileLocalBalanceOnce().catch(() => {});
       } else {
         setFirebaseUser(null);
         unregisterPushNotifications().catch(() => {});
