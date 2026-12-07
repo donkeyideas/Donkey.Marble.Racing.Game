@@ -13,7 +13,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Fonts, MARBLES, BorderRadius } from '../theme';
 import type { MarbleData } from '../theme';
 import { useGameStore } from '../state/gameStore';
-import { COURSES } from '../data/courses';
+// Filtered pool (benched chaos courses excluded) so a new player's first race
+// is never one of the broken sweep-bar courses.
+import { ALL_COURSES as COURSES } from '../data/courses';
 import MarbleDot from '../components/MarbleDot';
 
 const { width: SW } = Dimensions.get('window');

@@ -260,7 +260,38 @@ function getGeneratedGPCourses(): CourseData[] {
 const featuredIds = new Set(COURSES.filter(c => c.id.startsWith('gen-')).map(c => c.id));
 const extraGenerated = getGeneratedCourses().filter(c => !featuredIds.has(c.id));
 const gpGenerated = getGeneratedGPCourses();
-export const ALL_COURSES: CourseData[] = [...COURSES, ...extraGenerated, ...gpGenerated];
+
+/**
+ * Benched courses. The race simulator (scripts/simulate-races.ts) found that on
+ * these the winner is decided by the sweep-bar / frozen-marble RESCUE rather
+ * than by form — sweep rate >= 40% vs an 8.5% field average — so betting odds
+ * are meaningless there. They're removed from every SELECTION pool but remain
+ * resolvable by id (getCourseById) for race-history display. Re-run
+ * `npm run simulate` and update this list if the track generator or physics
+ * change. Borderline (~33% sweep, left in for now): gen-2128, gen-1204,
+ * gen-1840, ball-pit-run-1, gen-2207.
+ */
+export const BENCHED_COURSE_IDS = new Set<string>([
+  'gen-1098', 'gen-2142',                 // 100% sweep + 100% frozen — fully broken
+  'gen-1520', 'gen-2129',                 // ~67% sweep
+  'gen-2175', 'gen-2195',                 // ~58% sweep
+  'gen-2118', 'gen-1620',                 // 50% sweep
+  'pendulum-alley-1', 'pendulum-alley-2', // 50% / 42% sweep (hand-crafted)
+]);
+
+// Full catalog incl. benched — used only for id -> data lookups.
+const ALL_COURSES_FULL: CourseData[] = [...COURSES, ...extraGenerated, ...gpGenerated];
+
+/** Selection pool (lobby rotation, Track of the Day, etc.) — benched courses
+ *  filtered out so players never race or bet on a chaos course. */
+export const ALL_COURSES: CourseData[] = ALL_COURSES_FULL.filter(
+  (c) => !BENCHED_COURSE_IDS.has(c.id),
+);
+
+/** Resolve any course by id, including benched ones (for race-history display). */
+export function getCourseById(id: string): CourseData | undefined {
+  return ALL_COURSES_FULL.find((c) => c.id === id);
+}
 
 /** Deterministic Track of the Day — picks one course per ET calendar date.
  *
