@@ -16,6 +16,7 @@ import {
   getETDateString,
 } from '../data/nationalRaces';
 import { syncRaceResult, syncPurchase, syncPlayerState } from '../lib/sync';
+import { logRaceComplete, logBetPlaced, logPurchase, setUserProperties } from '../lib/analytics';
 import { applyEconomyAction, EconomyAction, EconomyResult } from '../lib/economy';
 import { fetchAuthoritativeBalance } from '../lib/balance';
 import {
@@ -1119,6 +1120,17 @@ export const useGameStore = create<GameState>()(
       },
     );
 
+    // --- Product analytics (GA4 Measurement Protocol; no-op until configured) ---
+    logRaceComplete({
+      courseId: get().selectedCourseId,
+      gameMode: activeMode.type,
+      won: result.playerWonRace,
+      betAmount: syncBet,
+      payout: syncPayout,
+      placement: result.playerPlacement,
+    });
+    setUserProperties({ passLevel: get().passLevel, totalRaces: get().totalRaces });
+
     // --- Mode-specific post-processing ---
     if (activeMode.type === 'season') {
       const raceId = `w${activeMode.weekNumber}-r${activeMode.raceIndex}`;
@@ -1217,6 +1229,7 @@ export const useGameStore = create<GameState>()(
     while (newCoinHistory.length > 200) newCoinHistory.shift();
 
     set({ passTrack: track, coinHistory: newCoinHistory });
+    logPurchase({ productId: storeProductId, priceUsd: Number(price) || 0, coinsGranted: 0 });
     return { success: true };
   },
 
@@ -2251,6 +2264,11 @@ export const useGameStore = create<GameState>()(
     }
 
     const credited = await get().applyConfirmedCoinPurchase(pack, coinsBefore, syncResult.duplicate);
+    logPurchase({
+      productId: storeProductId,
+      priceUsd: parseFloat(String(pack.price).replace(/[^0-9.]/g, '')) || 0,
+      coinsGranted: credited,
+    });
     return { success: true, coins: credited };
   },
 
@@ -2625,6 +2643,7 @@ export const useGameStore = create<GameState>()(
         screen: 'race',
         coinHistory: newCoinHistory,
       });
+      logBetPlaced({ amount: betAmount, marbleId: marbleId ?? 'unknown', courseId });
       return { ok: true };
     }
 
@@ -2649,6 +2668,7 @@ export const useGameStore = create<GameState>()(
         screen: 'race',
         coinHistory: newCoinHistory,
       });
+      logBetPlaced({ amount: betAmount, marbleId: marbleId ?? 'unknown', courseId });
       return { ok: true };
     }
 

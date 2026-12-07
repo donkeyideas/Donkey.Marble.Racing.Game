@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts, LilitaOne_400Regular } from '@expo-google-fonts/lilita-one';
 import {
@@ -17,6 +17,7 @@ import { fetchAllLiveOps } from '../lib/liveOps';
 import { onAuthStateChanged, configureGoogleSignIn } from '../lib/firebase-auth';
 import { registerForPushNotifications, unregisterPushNotifications } from '../lib/pushRegistration';
 import { initSessionTracker, startSession, endSession } from '../lib/sessionTracker';
+import { startAnalyticsSession, logAppOpen, logScreenView } from '../lib/analytics';
 import { flushEconomyQueue, clearEconomyQueue } from '../lib/syncQueue';
 import { flushRaceSyncQueue, clearRaceSyncQueue } from '../lib/raceSyncQueue';
 import { reconcileLocalBalanceOnce } from '../lib/balanceReconcile';
@@ -51,6 +52,12 @@ export default function RootLayout() {
   // once the correct size is available.
   const dimensionsStable = useStableWindowDimensions();
   const ready = fontsLoaded && dimensionsStable;
+
+  // GA4 screen_view on every route change (no-op until analytics configured).
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname) logScreenView(pathname);
+  }, [pathname]);
 
   useEffect(() => {
     // Perf tier detection — runs in parallel with the rest of cold-start
@@ -160,6 +167,10 @@ export default function RootLayout() {
         registerForPushNotifications().catch(() => {});
         initSessionTracker(true);
         startSession();
+        // GA4 product analytics — new session + app_open (no-op until a
+        // Measurement Protocol secret is set in lib/analytics.ts).
+        startAnalyticsSession();
+        logAppOpen();
         // Re-flush opportunistically on Firebase sign-in (e.g., the user
         // signed in mid-session after launch). The launch-time flushes
         // above already handle the cold-start case.

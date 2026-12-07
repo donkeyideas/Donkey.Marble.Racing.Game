@@ -57,6 +57,10 @@ const FIREBASE_CONFIG = {
     : '1:791385622060:ios:7312407145171009377389',
 } as const;
 
+/** The active platform's Firebase app id — used by the GA4 Measurement Protocol
+ *  transport in lib/analytics.ts (firebase_app_id query param). */
+export const FIREBASE_APP_ID = FIREBASE_CONFIG.appId;
+
 let _app: FirebaseApp | null = null;
 let _db: Database | null = null;
 let _auth: Auth | null = null;
