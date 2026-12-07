@@ -4,6 +4,7 @@ import mobileAds, {
   RewardedAd,
   RewardedAdEventType,
 } from 'react-native-google-mobile-ads';
+import { canRequestAds, nonPersonalized } from '../lib/adConsent';
 
 /* ------------------------------------------------------------------ */
 /*  Rewarded Ads — thin wrapper around Google Mobile Ads SDK.          */
@@ -82,12 +83,18 @@ function detachListeners() {
  *  — if an ad is already loaded or loading, this is a no-op. */
 export function loadRewardedAd(): void {
   if (isLoaded || isLoading) return;
+  // Don't request until the consent flow says we may (GDPR regions). In
+  // non-consent regions canRequestAds() is true, so this is a no-op there.
+  if (!canRequestAds()) return;
   try {
     detachListeners();
     isLoading = true;
     isLoaded = false;
     const ad = RewardedAd.createForAdRequest(AD_UNIT_ID, {
-      requestNonPersonalizedAdsOnly: true,
+      // With UMP consent handled, let Google serve PERSONALIZED ads to
+      // consenting users (far higher fill + eCPM than the old hardcoded
+      // non-personalized). Only force non-personalized when the user declined.
+      requestNonPersonalizedAdsOnly: nonPersonalized(),
     });
     currentAd = ad;
 

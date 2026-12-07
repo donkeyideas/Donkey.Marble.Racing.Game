@@ -25,6 +25,7 @@ import { useGameStore } from '../state/gameStore';
 import { GameModalHost } from '../components/GameModal';
 import { useStableWindowDimensions } from '../utils/useStableDimensions';
 import { initRewardedAds, loadRewardedAd } from '../utils/rewardedAds';
+import { ensureAdConsent } from '../lib/adConsent';
 import { onReconnect } from '../lib/networkStatus';
 import OfflineBanner from '../components/OfflineBanner';
 import { initRapierEngine } from '../engine/createEngine';
@@ -235,6 +236,10 @@ export default function RootLayout() {
           await loadCachedConfig();
           await fetchRemoteConfig();
           if (!isRewardedAdsEnabled()) return;
+          // UMP consent + iOS ATT must run before any ad request, else fill is
+          // throttled (non-personalized only) or blocked in GDPR regions.
+          const consentOk = await ensureAdConsent();
+          if (!consentOk) return;
           await initRewardedAds();
           loadRewardedAd();
         } catch {

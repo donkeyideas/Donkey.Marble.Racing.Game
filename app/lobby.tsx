@@ -25,6 +25,7 @@ import CoinPill from '../components/CoinPill';
 import { pollSupportReplies, readBannerDismissedCount, writeBannerDismissedCount } from '../lib/supportNotifier';
 import { isRewardedAdsEnabled } from '../lib/remoteConfig';
 import { initRewardedAds, loadRewardedAd } from '../utils/rewardedAds';
+import { ensureAdConsent } from '../lib/adConsent';
 
 /* The lobby has no real scheduled-race backend feed, so the "featured"
  * race rotation is derived deterministically from today's date — every
@@ -102,7 +103,10 @@ export default function LobbyScreen() {
   // so the first tap has an ad ready. Both calls are idempotent.
   useEffect(() => {
     if (!adsEnabled) return;
-    initRewardedAds().then(() => loadRewardedAd()).catch(() => {});
+    // Gather consent (idempotent) before requesting, same as app boot.
+    ensureAdConsent()
+      .then((ok) => { if (ok) return initRewardedAds().then(() => loadRewardedAd()); })
+      .catch(() => {});
   }, [adsEnabled]);
   const todayUtc = new Date().toISOString().slice(0, 10);
   const adsToday = lastAdDate === todayUtc ? adsWatchedToday : 0;

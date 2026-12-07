@@ -69,7 +69,12 @@
         "react-native-google-mobile-ads",
         {
           "androidAppId": "ca-app-pub-6024881476822443~1201318482",
-          "iosAppId": "ca-app-pub-6024881476822443~2127010041",
+          "iosAppId": "ca-app-pub-6024881476822443~2127010041"
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
           "userTrackingPermission": "This identifier will be used to deliver personalized ads to you."
         }
       ]
