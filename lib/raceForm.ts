@@ -29,6 +29,14 @@ export interface FormMarble {
 export const FORM_MIN = 0.8;
 export const FORM_SPREAD = 0.4;
 
+// How much a marble's PERMANENT base stats tilt its win rate vs the per-race
+// form. 1 = stats fully drive a fixed pecking order (strongest ~17%, weakest
+// ~6% — a doomed longshot); 0 = stats ignored, every marble even over time.
+// 0.3 keeps stats a mild, learnable edge (~14% vs ~11%) while every marble
+// stays viable across a session, so no player's favourite is hopeless — the
+// per-race form is the real driver. Tuned via npm run simulate (FAIRNESS).
+export const STAT_WEIGHT = 0.3;
+
 // Odds model: win probability ∝ power^k. The engine nudge is a linear force,
 // but race dynamics AMPLIFY a small edge (a marble that pulls ahead compounds
 // it), so the real win rate is CONVEX in power — measured ~power^3.8 on clean
@@ -74,6 +82,10 @@ export function computeRaceForm(
   const form: Record<string, number> = {};
   const power: Record<string, number> = {};
 
+  // Flatten the permanent stat spread toward the field average by STAT_WEIGHT,
+  // so stats are a mild edge rather than a fixed pecking order (see STAT_WEIGHT).
+  const avgBase =
+    marbles.reduce((s, m) => s + baseStrength(m), 0) / Math.max(1, marbles.length);
   for (const m of marbles) {
     const f = FORM_MIN + rng() * FORM_SPREAD;
     form[m.id] = f;
@@ -83,7 +95,8 @@ export function computeRaceForm(
       const wr = rec.wins / (rec.wins + rec.losses);
       perf = 0.85 + wr * 0.3; // 0.85x..1.15x on season record
     }
-    power[m.id] = baseStrength(m) * f * perf;
+    const flatBase = avgBase + (baseStrength(m) - avgBase) * STAT_WEIGHT;
+    power[m.id] = flatBase * f * perf;
   }
 
   const vals = Object.values(power);
