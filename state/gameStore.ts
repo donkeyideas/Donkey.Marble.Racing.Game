@@ -2712,10 +2712,16 @@ export const useGameStore = create<GameState>()(
   },
 
   resetBet: () => {
-    const { seasonStandings } = get();
+    const { seasonStandings, selectedCourseId } = get();
+    // The selected course designates a favoured marble (CourseData.favoredMarbleId);
+    // it gets the COURSE_AFFINITY boost so it's the real favourite for this race
+    // (drives both the physics bias and the honest odds). selectCourse() runs
+    // before resetBet(), so selectedCourseId is already the course being raced.
+    const course = COURSES.find((c) => c.id === selectedCourseId);
     currentRaceForm = computeRaceForm(MARBLES as any, {
       standings: seasonStandings,
       edge: getConfig().betHouseEdge ?? 0.1,
+      favoredMarbleId: course?.favoredMarbleId,
     });
     set({ selectedMarble: null, betAmount: 100, betType: 'win', exactaPicks: [] });
   },

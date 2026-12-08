@@ -68,6 +68,7 @@ interface RaceRecord {
   sweep: boolean; forced: number; frozen: number; stalls: string[];
   odds: Record<string, number>;
   bias: Record<string, number>;
+  favoredMarbleId: string;
 }
 
 // ------------------------------------------------- what is near a point
@@ -92,11 +93,12 @@ function nearestElement(track: any, obstacles: any[], x: number, y: number): str
 }
 
 // ---------------------------------------------------------- one race
-function runRace(courseId: string, trackType: string): RaceRecord {
+function runRace(courseId: string, trackType: string, favoredMarbleId: string): RaceRecord {
   const track = buildTrack(trackType);
   const obstacles = WANT_STALLS ? repairObstaclePinches(track) : [];
   // Per-race form → engine bias + honest odds (shared with the game via lib/raceForm).
-  const { bias, odds } = computeRaceForm(MARBLES as any, { edge: BET_EDGE });
+  // The course's favoured marble gets the affinity boost (lib/raceForm COURSE_AFFINITY).
+  const { bias, odds } = computeRaceForm(MARBLES as any, { edge: BET_EDGE, favoredMarbleId });
   const raceMarbles = (MARBLES as any[]).map((m) => ({ ...m, raceBias: bias[m.id] }));
   const eng = createRaceEngine({ config: track, raceMarbles, onHaptic: undefined, perfBudget: budget } as any);
   for (let i = 0; i < COUNTDOWN_FRAMES; i++) eng.step(FRAME);
@@ -131,7 +133,7 @@ function runRace(courseId: string, trackType: string): RaceRecord {
   const rec: RaceRecord = {
     course: courseId, order: pos.map((p: any) => p.marble.id),
     winnerMs: Math.round(pos[0].time), totalMs: Math.round(st.elapsed),
-    sweep, forced, frozen: frozen.size, stalls, odds, bias,
+    sweep, forced, frozen: frozen.size, stalls, odds, bias, favoredMarbleId,
   };
   eng.destroy();
   return rec;
@@ -144,7 +146,7 @@ if (courses.length === 0) throw new Error('No course matches --course');
 const records: RaceRecord[] = [];
 const t0 = Date.now();
 courses.forEach((c, i) => {
-  for (let r = 0; r < RACES; r++) records.push(runRace(c.id, c.trackType));
+  for (let r = 0; r < RACES; r++) records.push(runRace(c.id, c.trackType, c.favoredMarbleId));
   if ((i + 1) % 20 === 0) process.stderr.write(`  ${i + 1}/${courses.length} courses, ${((Date.now() - t0) / 1000).toFixed(0)}s\n`);
 });
 if (JSON_OUT) fs.writeFileSync(JSON_OUT, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -221,6 +223,12 @@ const wrFav = favWin / N;
 const wrLong = Math.max(1e-6, longWin / N);
 const kImplied = Math.log(wrFav / wrLong) / Math.log((1 + favBias) / (1 + longBias));
 console.log(`  avg bias: fav ${favBias.toFixed(3)}  long ${longBias.toFixed(3)}  ->  set ODDS_EXPONENT ~= ${kImplied.toFixed(2)}`);
+// Course specialization: does each course's FAVOURED marble (CourseData.
+// favoredMarbleId, now boosted by COURSE_AFFINITY) actually win more? Over a
+// full rotation each marble is favoured on ~1/8 of courses, so this is a
+// per-race strategic edge, not a permanent advantage.
+const favMarbleWins = records.filter((r) => r.favoredMarbleId === r.order[0]).length;
+console.log(`  COURSE PICK (favoured marble) wins ${pct(favMarbleWins / N)} of its races (equal chance ${pct(1 / ids.length)})`);
 
 // Per course
 const byCourse = new Map<string, RaceRecord[]>();

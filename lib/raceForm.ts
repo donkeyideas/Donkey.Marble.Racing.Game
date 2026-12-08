@@ -37,12 +37,26 @@ export const FORM_SPREAD = 0.4;
 // per-race form is the real driver. Tuned via npm run simulate (FAIRNESS).
 export const STAT_WEIGHT = 0.3;
 
+// Course affinity. Each course designates a favoured marble (CourseData.
+// favoredMarbleId — e.g. bumper/pendulum courses favour the power marbles,
+// peg-storm favours Lucky, trampoline favours the bounce marble). On its own
+// course that marble's power is multiplied by this, so it becomes the clear
+// favourite — and because power drives BOTH the physics nudge and the odds, the
+// favourite genuinely wins more AND is priced honestly. The favoured marble
+// rotates across courses, so every marble is a specialist somewhere → all stay
+// viable over a full rotation (fairness) while each individual race has a
+// learnable, strategic favourite. Per-race form still applies on top, so upsets
+// still happen. Tuned via `npm run simulate` (FAIRNESS + favourite win rate).
+export const COURSE_AFFINITY = 1.4;
+
 // Odds model: win probability ∝ power^k. The engine nudge is a linear force,
-// but race dynamics AMPLIFY a small edge (a marble that pulls ahead compounds
-// it), so the real win rate is CONVEX in power — measured ~power^3.8 on clean
-// courses. The simulator prints the implied exponent each run; keep this equal
-// to it so odds track the win rate the physics actually produces.
-export const ODDS_EXPONENT = 3.8;
+// but race dynamics AMPLIFY a small edge, so the real win rate is CONVEX in
+// power. With COURSE_AFFINITY always boosting a favourite, that boost already
+// concentrates power, so the honest exponent is lower than the pre-affinity 3.8
+// — the simulator measures ~2.87. Too HIGH an exponent over-taxes the favourite
+// and over-prices the rest (random betting then prints). The simulator prints
+// the implied exponent each run; keep this equal to it.
+export const ODDS_EXPONENT = 2.9;
 
 // Odds clamps (decimal odds = total return multiple). The MAX is deliberately
 // tight: the middle of the field is a scrum (6 marbles all winning ~10-13%),
@@ -68,6 +82,7 @@ export interface RaceForm {
  * @param marbles the marbles racing this round
  * @param opts.standings optional season W/L to tilt form slightly (hot streaks)
  * @param opts.edge house edge (0..1); default 0.10
+ * @param opts.favoredMarbleId the course's designated favourite — gets COURSE_AFFINITY
  * @param opts.rng injectable RNG for deterministic tests (defaults to Math.random)
  */
 export function computeRaceForm(
@@ -75,6 +90,7 @@ export function computeRaceForm(
   opts?: {
     standings?: Record<string, { wins: number; losses: number }>;
     edge?: number;
+    favoredMarbleId?: string;
     rng?: () => number;
   },
 ): RaceForm {
@@ -96,7 +112,8 @@ export function computeRaceForm(
       perf = 0.85 + wr * 0.3; // 0.85x..1.15x on season record
     }
     const flatBase = avgBase + (baseStrength(m) - avgBase) * STAT_WEIGHT;
-    power[m.id] = flatBase * f * perf;
+    const aff = opts?.favoredMarbleId === m.id ? COURSE_AFFINITY : 1;
+    power[m.id] = flatBase * f * perf * aff;
   }
 
   const vals = Object.values(power);

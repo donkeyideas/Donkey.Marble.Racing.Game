@@ -263,6 +263,10 @@ export default function BettingScreen() {
 
   // Current course — pre-set for season/national/tournament, otherwise from schedule
   const currentCourse = COURSES.find(c => c.id === selectedCourseId) || COURSES[(seasonWeek - 1) % COURSES.length];
+  // The course's favoured marble (CourseData.favoredMarbleId) now gets the
+  // affinity boost, so it's genuinely this race's favourite. Surface it so
+  // players can factor it into their pick.
+  const favoredMarble = MARBLES.find(m => m.id === currentCourse.favoredMarbleId);
 
   // Form dots: last 5 race finishes for a marble (green=1st, yellow=2nd-3rd, red=4th+)
   const getForm = (marbleId: string) => {
@@ -429,6 +433,11 @@ export default function BettingScreen() {
         {activeMode.type === 'season' ? ` — WEEK ${activeMode.weekNumber}` : ''}
         {activeMode.type === 'national_race' ? ` — ${activeMode.eventId.toUpperCase().replace('-', ' ')}` : ''}
       </Text>
+      {favoredMarble && !isFranchiseLocked && (
+        <Text style={[styles.favorsText, { color: favoredMarble.colorLight }]}>
+          {'★'} FAVOURED: {favoredMarble.name.toUpperCase()}
+        </Text>
+      )}
       <Text style={styles.title}>
         {isFranchiseLocked ? `RACING AS ${franchiseMarble!.name.toUpperCase()}` : 'PICK YOUR MARBLE'}
       </Text>
@@ -725,6 +734,13 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     paddingHorizontal: 20,
     marginBottom: 2,
+  },
+  favorsText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 10,
+    textAlign: 'center',
+    letterSpacing: 1,
+    marginBottom: 6,
   },
 
   // Title
