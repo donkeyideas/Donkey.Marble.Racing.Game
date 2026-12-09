@@ -38,6 +38,19 @@ interface FlipCardProps {
   onSelect: () => void;
 }
 
+// Each marble's attributes, surfaced on the betting card so players can see what
+// a ball is good at before wagering. STAT_META drives the "STATS" attribute bars
+// and the quick dominant-trait chip on the card front.
+const STAT_META = [
+  { key: 'speed' as const, label: 'SPEED', icon: '⚡' },
+  { key: 'power' as const, label: 'POWER', icon: '💪' },
+  { key: 'bounce' as const, label: 'BOUNCE', icon: '🤾' },
+  { key: 'luck' as const, label: 'LUCK', icon: '🍀' },
+];
+function topTrait(stats: MarbleData['stats']) {
+  return STAT_META.reduce((best, s) => (stats[s.key] > stats[best.key] ? s : best), STAT_META[0]);
+}
+
 function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats, onSelect }: FlipCardProps) {
   const flip = useSharedValue(0);
   const [isFlipped, setIsFlipped] = useState(false);
@@ -98,6 +111,9 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
 
           <MarbleDot marble={marble} size={52} />
           <Text style={styles.cardName}>{marble.name}</Text>
+          <Text style={[styles.cardTrait, { color: marble.colorLight }]}>
+            {topTrait(marble.stats).icon} {topTrait(marble.stats).label}
+          </Text>
           <Text style={styles.cardOdds}>{odds.toFixed(1)}x</Text>
 
           <View style={styles.statsRow}>
@@ -139,6 +155,24 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
           <View style={styles.backHeader}>
             <MarbleDot marble={marble} size={22} />
             <Text style={styles.backName}>{marble.name}</Text>
+          </View>
+
+          {/* Innate attributes — so players know what this ball is good at */}
+          <Text style={styles.backPersonality}>{marble.personality}</Text>
+          <View style={styles.attrList}>
+            {STAT_META.map((s) => (
+              <View key={s.key} style={styles.attrRow}>
+                <Text style={styles.attrLabel}>{s.label}</Text>
+                <View style={styles.attrBarTrack}>
+                  <View
+                    style={[
+                      styles.attrBarFill,
+                      { width: `${Math.min(100, (marble.stats[s.key] / 5) * 100)}%`, backgroundColor: marble.colorLight },
+                    ]}
+                  />
+                </View>
+              </View>
+            ))}
           </View>
 
           {seasonStats ? (
@@ -891,6 +925,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
     textAlign: 'center',
   },
+  cardTrait: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 9,
+    marginTop: 2,
+    textAlign: 'center',
+    letterSpacing: 0.5,
+  },
 
   // Stats row (win rate + form dots)
   statsRow: {
@@ -987,6 +1028,12 @@ const styles = StyleSheet.create({
   },
   backHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   backName: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.white },
+  backPersonality: { fontFamily: Fonts.body, fontSize: 9, color: Colors.whiteAlpha50, fontStyle: 'italic', textAlign: 'center', marginBottom: 4 },
+  attrList: { width: '100%', gap: 2, marginBottom: 6 },
+  attrRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  attrLabel: { fontFamily: Fonts.bodySemiBold, fontSize: 7, color: Colors.whiteAlpha50, width: 40 },
+  attrBarTrack: { flex: 1, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' },
+  attrBarFill: { height: '100%', borderRadius: 2 },
   backStatsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, width: '100%', marginBottom: 4 },
   backStatCell: { width: '46%', backgroundColor: Colors.whiteAlpha07, borderRadius: 6, paddingVertical: 4, alignItems: 'center' },
   backStatLabel: { fontFamily: Fonts.bodySemiBold, fontSize: 8, color: Colors.whiteAlpha35, letterSpacing: 0.5 },
