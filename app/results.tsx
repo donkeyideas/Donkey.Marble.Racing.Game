@@ -123,7 +123,7 @@ function FinishRow({
   isPlayerPick,
   variant,
   betAmount = 0,
-  playerWonBet = false,
+  playerPayout = 0,
 }: {
   position: number;
   marble: MarbleData;
@@ -132,7 +132,7 @@ function FinishRow({
   isPlayerPick: boolean;
   variant: 'win' | 'loss';
   betAmount?: number;
-  playerWonBet?: boolean;
+  playerPayout?: number;
 }) {
   const isWinVariant = variant === 'win';
 
@@ -152,8 +152,9 @@ function FinishRow({
       : null;
 
   /* Coin-amount label per row (only when there was a bet):
-   *   - Player's pick that won  \u2192 "+payout"   (green)
-   *   - Player's pick that lost \u2192 "-betAmount" (red)
+   *   - Player's pick that won outright (net gain) \u2192 "+net"      (green)
+   *   - Player's pick with a partial return (2nd/3rd) \u2192 "+payout back" (muted)
+   *   - Player's pick that lost everything \u2192 "-betAmount"      (red)
    *   - Winner (not player's)   \u2192 "+payout missed" muted, so the
    *     player sees the opportunity cost of picking elsewhere
    *   - Other rows              \u2192 blank
@@ -162,12 +163,18 @@ function FinishRow({
   let coinLabel: string | null = null;
   let coinTone: 'win' | 'loss' | 'muted' | null = null;
   if (betAmount > 0) {
-    if (isPlayerPick && playerWonBet) {
-      coinLabel = `+${hypothetical.toLocaleString()}`;
-      coinTone = 'win';
-    } else if (isPlayerPick) {
-      coinLabel = `-${betAmount.toLocaleString()}`;
-      coinTone = 'loss';
+    if (isPlayerPick) {
+      const net = playerPayout - betAmount;
+      if (net > 0) {
+        coinLabel = `+${net.toLocaleString()}`;
+        coinTone = 'win';
+      } else if (playerPayout > 0) {
+        coinLabel = `+${playerPayout.toLocaleString()} back`;
+        coinTone = 'muted';
+      } else {
+        coinLabel = `-${betAmount.toLocaleString()}`;
+        coinTone = 'loss';
+      }
     } else if (isWinner) {
       coinLabel = `+${hypothetical.toLocaleString()} missed`;
       coinTone = 'muted';
@@ -447,18 +454,30 @@ function WinScreen() {
             </Text>
           </>
         )}
-        {!isQuickRace && !isTournament && lastResult.payout > 0 && (
-          <>
-            <Text style={styles.winPayout}>
-              +{lastResult.payout - lastResult.betAmount}
-            </Text>
-            <Text style={styles.winCoinsLabel}>
-              {lastResult.playerPlacement === 1
-                ? `${lastResult.betAmount} bet returned + ${lastResult.payout - lastResult.betAmount} winnings`
-                : `${lastResult.betAmount} bet returned + ${lastResult.payout - lastResult.betAmount} bonus`}
-            </Text>
-          </>
-        )}
+        {!isQuickRace && !isTournament && lastResult.payout > 0 && (() => {
+          const net = lastResult.payout - lastResult.betAmount;
+          // Outright win: payout beats the stake, so net is positive.
+          if (net > 0) {
+            return (
+              <>
+                <Text style={styles.winPayout}>+{net.toLocaleString()}</Text>
+                <Text style={styles.winCoinsLabel}>
+                  {lastResult.betAmount.toLocaleString()} bet returned + {net.toLocaleString()} winnings
+                </Text>
+              </>
+            );
+          }
+          // Partial consolation return (2nd/3rd): payout is less than the stake,
+          // so show the coins recovered — never a "+<negative>".
+          return (
+            <>
+              <Text style={styles.winPayoutConsol}>+{lastResult.payout.toLocaleString()}</Text>
+              <Text style={styles.winCoinsLabel}>
+                Consolation · {lastResult.payout.toLocaleString()} of your {lastResult.betAmount.toLocaleString()} back
+              </Text>
+            </>
+          );
+        })()}
         {isQuickRace && (
           <Text style={styles.winCoinsLabel}>
             {lastResult.playerWonRace
@@ -491,7 +510,7 @@ function WinScreen() {
                 isPlayerPick={isPlayerPick}
                 variant="win"
                 betAmount={lastResult.betAmount}
-                playerWonBet={lastResult.payout > 0}
+                playerPayout={isPlayerPick ? lastResult.payout : 0}
               />
             );
           })}
@@ -730,7 +749,7 @@ function LossScreen() {
                 isPlayerPick={isPlayerPick}
                 variant="loss"
                 betAmount={lastResult.betAmount}
-                playerWonBet={lastResult.payout > 0}
+                playerPayout={isPlayerPick ? lastResult.payout : 0}
               />
             );
           })}
@@ -965,6 +984,13 @@ const styles = StyleSheet.create({
     color: Colors.ink,
     textAlign: 'center',
     lineHeight: 62,
+  },
+  winPayoutConsol: {
+    fontFamily: Fonts.display,
+    fontSize: 46,
+    color: Colors.inkAlpha50,
+    textAlign: 'center',
+    lineHeight: 52,
   },
   winCoinsLabel: {
     fontFamily: Fonts.bodySemiBold,

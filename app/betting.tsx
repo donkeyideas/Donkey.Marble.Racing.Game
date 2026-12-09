@@ -84,10 +84,13 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
           </View>
         )}
 
-        <MarbleDot marble={marble} size={34} />
+        <MarbleDot marble={marble} size={30} />
 
         <View style={styles.compactInfo}>
-          <Text style={styles.compactName} numberOfLines={1}>{marble.name}</Text>
+          <View style={styles.compactTopRow}>
+            <Text style={styles.compactName} numberOfLines={1}>{marble.name}</Text>
+            <Text style={styles.compactOddsVal}>{odds.toFixed(1)}x</Text>
+          </View>
           <Text style={[styles.compactTrait, { color: marble.colorLight }]} numberOfLines={1}>
             {marble.trait.label}
           </Text>
@@ -103,11 +106,6 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
               </View>
             ))}
           </View>
-        </View>
-
-        <View style={styles.compactOdds}>
-          <Text style={styles.compactOddsVal}>{odds.toFixed(1)}x</Text>
-          {isFav && <Text style={styles.compactOddsFav}>FAV</Text>}
         </View>
       </Pressable>
     </View>
@@ -593,7 +591,9 @@ export default function BettingScreen() {
               {cantAfford && !pickIncomplete
                 ? `NEED ${betAmount - coins} MORE COINS`
                 : betType === 'win'
-                  ? `LOCK IN ${betAmount} \u2192 WIN UP TO ${potential}`
+                  ? !selectedMarble
+                    ? 'TAP A MARBLE TO BET'
+                    : `LOCK IN ${betAmount} \u2192 WIN UP TO ${potential}`
                   : betType === 'exacta'
                     ? exactaPicks.length < 2 ? `PICK ${2 - exactaPicks.length} MORE` : `LOCK IN ${betAmount} \u2192 WIN ${potential}`
                     : exactaPicks.length < 3 ? `PICK ${3 - exactaPicks.length} MORE` : `LOCK IN ${betAmount} \u2192 WIN ${potential}`
@@ -808,16 +808,23 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  compactTopRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
   compactName: {
+    flex: 1,
     fontFamily: Fonts.bodyBold,
-    fontSize: 14,
+    fontSize: 15,
     color: Colors.white,
-    lineHeight: 16,
+    lineHeight: 18,
+    marginRight: 6,
   },
   compactTrait: {
     fontFamily: Fonts.bodySemiBold,
-    fontSize: 9,
-    letterSpacing: 0.4,
+    fontSize: 10,
+    letterSpacing: 0.3,
     marginTop: 1,
     marginBottom: 4,
   },
@@ -836,20 +843,10 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 2,
   },
-  compactOdds: {
-    alignItems: 'flex-end',
-    minWidth: 38,
-  },
   compactOddsVal: {
     fontFamily: Fonts.bodyBold,
-    fontSize: 15,
-    color: Colors.white,
-  },
-  compactOddsFav: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 8,
+    fontSize: 16,
     color: Colors.yellow,
-    letterSpacing: 0.5,
   },
   legend: {
     flexDirection: 'row',
