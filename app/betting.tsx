@@ -42,14 +42,11 @@ interface FlipCardProps {
 // a ball is good at before wagering. STAT_META drives the "STATS" attribute bars
 // and the quick dominant-trait chip on the card front.
 const STAT_META = [
-  { key: 'speed' as const, label: 'SPEED', icon: '⚡' },
-  { key: 'power' as const, label: 'POWER', icon: '💪' },
-  { key: 'bounce' as const, label: 'BOUNCE', icon: '🤾' },
-  { key: 'luck' as const, label: 'LUCK', icon: '🍀' },
+  { key: 'speed' as const, label: 'SPEED' },
+  { key: 'power' as const, label: 'POWER' },
+  { key: 'bounce' as const, label: 'BOUNCE' },
+  { key: 'luck' as const, label: 'LUCK' },
 ];
-function topTrait(stats: MarbleData['stats']) {
-  return STAT_META.reduce((best, s) => (stats[s.key] > stats[best.key] ? s : best), STAT_META[0]);
-}
 
 function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats, onSelect }: FlipCardProps) {
   const flip = useSharedValue(0);
@@ -112,7 +109,7 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
           <MarbleDot marble={marble} size={52} />
           <Text style={styles.cardName}>{marble.name}</Text>
           <Text style={[styles.cardTrait, { color: marble.colorLight }]}>
-            {topTrait(marble.stats).icon} {topTrait(marble.stats).label}
+            {marble.trait.icon} {marble.trait.label}
           </Text>
           <Text style={styles.cardOdds}>{odds.toFixed(1)}x</Text>
 
@@ -158,7 +155,8 @@ function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats,
           </View>
 
           {/* Innate attributes — so players know what this ball is good at */}
-          <Text style={styles.backPersonality}>{marble.personality}</Text>
+          <Text style={[styles.backTrait, { color: marble.colorLight }]}>{marble.trait.icon} {marble.trait.label}</Text>
+          <Text style={styles.backPersonality}>{marble.trait.desc}</Text>
           <View style={styles.attrList}>
             {STAT_META.map((s) => (
               <View key={s.key} style={styles.attrRow}>
@@ -1028,6 +1026,7 @@ const styles = StyleSheet.create({
   },
   backHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   backName: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.white },
+  backTrait: { fontFamily: Fonts.bodyBold, fontSize: 9, textAlign: 'center', letterSpacing: 0.5 },
   backPersonality: { fontFamily: Fonts.body, fontSize: 9, color: Colors.whiteAlpha50, fontStyle: 'italic', textAlign: 'center', marginBottom: 4 },
   attrList: { width: '100%', gap: 2, marginBottom: 6 },
   attrRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },

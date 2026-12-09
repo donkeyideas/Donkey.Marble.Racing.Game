@@ -82,15 +82,26 @@ export interface MarbleData {
   colorDark: string;
   personality: string;
   stats: { speed: number; power: number; bounce: number; luck: number };
+  /**
+   * Distinct archetype shown on the betting card so every ball reads uniquely
+   * (no two share a trait). Derived-by-top-stat produced duplicates like three
+   * "POWER" balls; this is an explicit identity instead. The stat profile backs
+   * it up (e.g. HEAVY = very low bounce) and is shown as bars on the STATS flip.
+   */
+  trait: { label: string; icon: string; desc: string };
 }
 
+// 8 distinct archetypes. Stats are balanced (base-strength ~19.5–21.5) so every
+// ball stays viable over a course rotation; the per-course favourite (affinity)
+// drives who wins each individual race. Each has a signature stat AND a clear
+// weakness so the identities read differently.
 export const MARBLES: MarbleData[] = [
-  { id: 'rocky', name: 'Rocky', colorLight: '#ff6b6b', colorDark: '#e74c3c', personality: '"The steady one"', stats: { speed: 3, power: 4, bounce: 2, luck: 3 } },
-  { id: 'dash', name: 'Dash', colorLight: '#74c0fc', colorDark: '#228be6', personality: '"Speed demon"', stats: { speed: 5, power: 2, bounce: 3, luck: 2 } },
-  { id: 'lucky', name: 'Lucky', colorLight: '#69db7c', colorDark: '#2ecc71', personality: '"Fortune\'s favorite"', stats: { speed: 3, power: 3, bounce: 2, luck: 5 } },
-  { id: 'spike', name: 'Spike', colorLight: '#ffd43b', colorDark: '#ffc220', personality: '"Bounces back"', stats: { speed: 2, power: 5, bounce: 4, luck: 2 } },
-  { id: 'nova', name: 'Nova', colorLight: '#da77f2', colorDark: '#9b59b6', personality: '"Wild card"', stats: { speed: 4, power: 2, bounce: 3, luck: 4 } },
-  { id: 'frosty', name: 'Frosty', colorLight: '#ff922b', colorDark: '#e67e22', personality: '"Cool under pressure"', stats: { speed: 3, power: 3, bounce: 4, luck: 3 } },
-  { id: 'aqua', name: 'Aqua', colorLight: '#66d9e8', colorDark: '#17a2b8', personality: '"Smooth roller"', stats: { speed: 4, power: 2, bounce: 2, luck: 4 } },
-  { id: 'shadow', name: 'Shadow', colorLight: '#868e96', colorDark: '#495057', personality: '"Dark horse"', stats: { speed: 3, power: 4, bounce: 3, luck: 3 } },
+  { id: 'rocky', name: 'Rocky', colorLight: '#ff6b6b', colorDark: '#e74c3c', personality: '"The steady one"', stats: { speed: 3, power: 5, bounce: 1, luck: 3 }, trait: { label: 'HEAVY', icon: '🪨', desc: 'Barely bounces — plows straight through obstacles' } },
+  { id: 'dash', name: 'Dash', colorLight: '#74c0fc', colorDark: '#228be6', personality: '"Speed demon"', stats: { speed: 5, power: 2, bounce: 3, luck: 2 }, trait: { label: 'SPRINTER', icon: '⚡', desc: 'Fastest in a straight line / open tracks' } },
+  { id: 'lucky', name: 'Lucky', colorLight: '#69db7c', colorDark: '#2ecc71', personality: '"Fortune\'s favorite"', stats: { speed: 2, power: 3, bounce: 2, luck: 5 }, trait: { label: 'CHARMED', icon: '🍀', desc: 'Rides out chaotic peg fields' } },
+  { id: 'spike', name: 'Spike', colorLight: '#ffd43b', colorDark: '#ffc220', personality: '"Bounces back"', stats: { speed: 2, power: 5, bounce: 4, luck: 3 }, trait: { label: 'BRUISER', icon: '💥', desc: 'Smashes through bumpers & crowds' } },
+  { id: 'nova', name: 'Nova', colorLight: '#da77f2', colorDark: '#9b59b6', personality: '"Wild card"', stats: { speed: 3, power: 2, bounce: 4, luck: 4 }, trait: { label: 'WILDCARD', icon: '🎲', desc: 'Unpredictable — bounce + luck' } },
+  { id: 'frosty', name: 'Frosty', colorLight: '#ff922b', colorDark: '#e67e22', personality: '"Cool under pressure"', stats: { speed: 3, power: 2, bounce: 5, luck: 4 }, trait: { label: 'BOUNCER', icon: '🤾', desc: 'Launches off trampolines & cradles' } },
+  { id: 'aqua', name: 'Aqua', colorLight: '#66d9e8', colorDark: '#17a2b8', personality: '"Smooth roller"', stats: { speed: 4, power: 1, bounce: 2, luck: 4 }, trait: { label: 'GLIDER', icon: '🌊', desc: 'Light & smooth, but shoved around in a crowd' } },
+  { id: 'shadow', name: 'Shadow', colorLight: '#868e96', colorDark: '#495057', personality: '"Dark horse"', stats: { speed: 3, power: 4, bounce: 3, luck: 3 }, trait: { label: 'ALL-ROUNDER', icon: '⚖️', desc: 'No real weakness — the dark horse' } },
 ];
