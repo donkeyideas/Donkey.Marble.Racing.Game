@@ -42,183 +42,74 @@ interface FlipCardProps {
 // a ball is good at before wagering. STAT_META drives the "STATS" attribute bars
 // and the quick dominant-trait chip on the card front.
 const STAT_META = [
-  { key: 'speed' as const, label: 'SPEED' },
-  { key: 'power' as const, label: 'POWER' },
-  { key: 'bounce' as const, label: 'BOUNCE' },
-  { key: 'luck' as const, label: 'LUCK' },
+  { key: 'speed' as const, label: 'SPD', color: '#74c0fc' },
+  { key: 'power' as const, label: 'PWR', color: '#ff6b6b' },
+  { key: 'bounce' as const, label: 'BNC', color: '#69db7c' },
+  { key: 'luck' as const, label: 'LCK', color: '#da77f2' },
 ];
 
 function FlipCard({ marble, isSelected, badge, odds, winRate, form, seasonStats, onSelect }: FlipCardProps) {
-  const flip = useSharedValue(0);
-  const [isFlipped, setIsFlipped] = useState(false);
-
-  const toggleFlip = useCallback(() => {
-    const next = !isFlipped;
-    setIsFlipped(next);
-    flip.value = withTiming(next ? 1 : 0, { duration: 400 });
-  }, [isFlipped, flip]);
-
-  const frontAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 800 },
-      { rotateY: `${interpolate(flip.value, [0, 1], [0, 90])}deg` },
-    ],
-    opacity: flip.value > 0.5 ? 0 : 1,
-  }));
-
-  const backAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 800 },
-      { rotateY: `${interpolate(flip.value, [0, 1], [-90, 0])}deg` },
-    ],
-    opacity: flip.value > 0.5 ? 1 : 0,
-  }));
-
+  const isFav = badge === 'favorite';
   return (
-    <View style={[styles.cardWrapper]}>
-      {/* Front Face */}
-      <Animated.View style={[styles.card, isSelected && styles.cardSelected, frontAnimStyle]}>
-        <Pressable
-          onPress={onSelect}
-          style={({ pressed }) => [styles.cardInner, pressed && styles.cardPressed]}
-        >
-          <View style={styles.badgeSlot}>
-            {badge && (
-              <View
-                style={[
-                  styles.badge,
-                  badge === 'favorite' && styles.badgeFavorite,
-                  badge === 'longshot' && styles.badgeLongshot,
-                  badge === 'picked' && styles.badgePicked,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.badgeText,
-                    badge === 'favorite' && styles.badgeTextFavorite,
-                    badge === 'longshot' && styles.badgeTextLongshot,
-                    badge === 'picked' && styles.badgeTextPicked,
-                  ]}
-                >
-                  {badge === 'favorite' ? 'FAVORITE' : badge === 'longshot' ? 'LONGSHOT' : 'PICKED'}
-                </Text>
-              </View>
-            )}
+    <View style={styles.cardWrapper}>
+      <Pressable
+        onPress={onSelect}
+        style={({ pressed }) => [
+          styles.card,
+          styles.compactCard,
+          isSelected && styles.cardSelected,
+          isFav && styles.cardFav,
+          pressed && styles.cardPressed,
+        ]}
+      >
+        {badge && (
+          <View
+            style={[
+              styles.badge,
+              badge === 'favorite' && styles.badgeFavorite,
+              badge === 'longshot' && styles.badgeLongshot,
+              badge === 'picked' && styles.badgePicked,
+            ]}
+          >
+            <Text
+              style={[
+                styles.badgeText,
+                badge === 'favorite' && styles.badgeTextFavorite,
+                badge === 'longshot' && styles.badgeTextLongshot,
+                badge === 'picked' && styles.badgeTextPicked,
+              ]}
+            >
+              {badge === 'favorite' ? 'FAV' : badge === 'longshot' ? 'LONG' : 'PICK'}
+            </Text>
           </View>
+        )}
 
-          <MarbleDot marble={marble} size={52} />
-          <Text style={styles.cardName}>{marble.name}</Text>
-          <Text style={[styles.cardTrait, { color: marble.colorLight }]}>
-            {marble.trait.icon} {marble.trait.label}
+        <MarbleDot marble={marble} size={34} />
+
+        <View style={styles.compactInfo}>
+          <Text style={styles.compactName} numberOfLines={1}>{marble.name}</Text>
+          <Text style={[styles.compactTrait, { color: marble.colorLight }]} numberOfLines={1}>
+            {marble.trait.label}
           </Text>
-          <Text style={styles.cardOdds}>{odds.toFixed(1)}x</Text>
-
-          <View style={styles.statsRow}>
-            {winRate !== null ? (
-              <Text style={styles.winRate}>{winRate}% W</Text>
-            ) : (
-              <Text style={styles.winRate}>NEW</Text>
-            )}
-            <View style={styles.formDots}>
-              {form.length > 0
-                ? form.map((result, di) => (
-                    <View key={di} style={[
-                      styles.formDot,
-                      result === 'gold' && styles.formDotGold,
-                      result === 'silver' && styles.formDotSilver,
-                      result === 'miss' && styles.formDotMiss,
-                    ]} />
-                  ))
-                : Array.from({ length: 3 }).map((_, di) => (
-                    <View key={di} style={[styles.formDot, styles.formDotEmpty]} />
-                  ))
-              }
-            </View>
-          </View>
-
-          {/* Flip trigger */}
-          <Pressable onPress={toggleFlip} hitSlop={6} style={styles.flipBtn}>
-            <Text style={styles.flipBtnText}>STATS</Text>
-          </Pressable>
-        </Pressable>
-      </Animated.View>
-
-      {/* Back Face — Season Stats */}
-      <Animated.View style={[styles.card, styles.cardBack, isSelected && styles.cardSelected, backAnimStyle]}>
-        <Pressable
-          onPress={toggleFlip}
-          style={({ pressed }) => [styles.cardBackInner, pressed && styles.cardPressed]}
-        >
-          <View style={styles.backHeader}>
-            <MarbleDot marble={marble} size={22} />
-            <Text style={styles.backName}>{marble.name}</Text>
-          </View>
-
-          {/* Innate attributes — so players know what this ball is good at */}
-          <Text style={[styles.backTrait, { color: marble.colorLight }]}>{marble.trait.icon} {marble.trait.label}</Text>
-          <Text style={styles.backPersonality}>{marble.trait.desc}</Text>
-          <View style={styles.attrList}>
+          <View style={styles.eqRow}>
             {STAT_META.map((s) => (
-              <View key={s.key} style={styles.attrRow}>
-                <Text style={styles.attrLabel}>{s.label}</Text>
-                <View style={styles.attrBarTrack}>
-                  <View
-                    style={[
-                      styles.attrBarFill,
-                      { width: `${Math.min(100, (marble.stats[s.key] / 5) * 100)}%`, backgroundColor: marble.colorLight },
-                    ]}
-                  />
-                </View>
+              <View key={s.key} style={styles.eqCol}>
+                <View
+                  style={[
+                    styles.eqBar,
+                    { height: `${Math.max(14, (marble.stats[s.key] / 5) * 100)}%`, backgroundColor: s.color },
+                  ]}
+                />
               </View>
             ))}
           </View>
+        </View>
 
-          {seasonStats ? (
-            <>
-              <View style={styles.backStatsGrid}>
-                <View style={styles.backStatCell}>
-                  <Text style={styles.backStatValue}>#{seasonStats.rank}</Text>
-                  <Text style={styles.backStatLabel}>RANK</Text>
-                </View>
-                <View style={styles.backStatCell}>
-                  <Text style={[styles.backStatValue, { color: Colors.yellow }]}>{seasonStats.entry.points}</Text>
-                  <Text style={styles.backStatLabel}>PTS</Text>
-                </View>
-                <View style={styles.backStatCell}>
-                  <Text style={styles.backStatValue}>{seasonStats.entry.wins}-{seasonStats.entry.losses}</Text>
-                  <Text style={styles.backStatLabel}>W-L</Text>
-                </View>
-                <View style={styles.backStatCell}>
-                  <Text style={styles.backStatValue}>{seasonStats.entry.podiums}</Text>
-                  <Text style={styles.backStatLabel}>POD</Text>
-                </View>
-              </View>
-
-              {/* Weekly placements */}
-              {seasonStats.weekResults.length > 0 && (
-                <View style={styles.weekResultsRow}>
-                  {seasonStats.weekResults.map((place, wi) => (
-                    <View key={wi} style={[
-                      styles.weekDot,
-                      place === 1 && styles.weekDotGold,
-                      place >= 2 && place <= 3 && styles.weekDotSilver,
-                      place > 3 && styles.weekDotMiss,
-                    ]}>
-                      <Text style={styles.weekDotText}>{place}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-            </>
-          ) : (
-            <Text style={styles.backNoData}>No season data</Text>
-          )}
-
-          <Pressable onPress={onSelect} style={styles.selectFromBack}>
-            <Text style={styles.selectFromBackText}>SELECT</Text>
-          </Pressable>
-        </Pressable>
-      </Animated.View>
+        <View style={styles.compactOdds}>
+          <Text style={styles.compactOddsVal}>{odds.toFixed(1)}x</Text>
+          {isFav && <Text style={styles.compactOddsFav}>FAV</Text>}
+        </View>
+      </Pressable>
     </View>
   );
 }
@@ -546,6 +437,15 @@ export default function BettingScreen() {
                 seasonStats={getSeasonStats(marble.id)}
                 onSelect={() => handleMarbleSelect(marble)}
               />
+            ))}
+          </View>
+          {/* Legend for the stat bars on each card */}
+          <View style={styles.legend}>
+            {STAT_META.map((s) => (
+              <View key={s.key} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: s.color }]} />
+                <Text style={styles.legendText}>{s.label}</Text>
+              </View>
             ))}
           </View>
         </ScrollView>
@@ -891,6 +791,87 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
   },
+  // Compact horizontal card: dot | name+trait+stat-bars | odds. Keeps all 8
+  // marbles on one screen so no ball is favoured just by being at the top.
+  compactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 9,
+    overflow: 'visible',
+  },
+  cardFav: {
+    borderColor: Colors.yellow,
+  },
+  compactInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  compactName: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 14,
+    color: Colors.white,
+    lineHeight: 16,
+  },
+  compactTrait: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 9,
+    letterSpacing: 0.4,
+    marginTop: 1,
+    marginBottom: 4,
+  },
+  eqRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 3,
+    height: 18,
+  },
+  eqCol: {
+    width: 7,
+    height: '100%',
+    justifyContent: 'flex-end',
+  },
+  eqBar: {
+    width: '100%',
+    borderRadius: 2,
+  },
+  compactOdds: {
+    alignItems: 'flex-end',
+    minWidth: 38,
+  },
+  compactOddsVal: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 15,
+    color: Colors.white,
+  },
+  compactOddsFav: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 8,
+    color: Colors.yellow,
+    letterSpacing: 0.5,
+  },
+  legend: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 14,
+    marginTop: 10,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  legendText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 9,
+    color: Colors.whiteAlpha50,
+  },
   cardBack: {
     position: 'absolute',
     top: 0,
@@ -973,9 +954,13 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   badge: {
+    position: 'absolute',
+    top: -6,
+    right: 8,
+    zIndex: 2,
     borderRadius: 8,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 7,
   },
   badgeFavorite: {
     backgroundColor: Colors.greenAlpha20,

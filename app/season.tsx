@@ -257,6 +257,26 @@ export default function SeasonScreen() {
             )}
           </View>
 
+          {/* ===== PLAY NEXT RACE (prominent, top) ===== */}
+          {nextRace && (
+            <Pressable onPress={() => handlePlayRace(nextRace)}>
+              <LinearGradient
+                colors={['#ff3b30', '#ff6a00']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.playNextBtn}
+              >
+                <View style={styles.playNextLeft}>
+                  <Text style={styles.playNextKicker}>WEEK {nextRace.weekNumber} · UP NEXT</Text>
+                  <Text style={styles.playNextTitle}>Play Next Race</Text>
+                </View>
+                <View style={styles.playNextGo}>
+                  <Text style={styles.playNextGoText}>RACE</Text>
+                </View>
+              </LinearGradient>
+            </Pressable>
+          )}
+
           {/* ===== PROGRESS BAR ===== */}
           <View style={styles.progressSection}>
             <View style={styles.progressLabels}>
@@ -826,6 +846,25 @@ const styles = StyleSheet.create({
 
   // Season header
   seasonHeader: { alignItems: 'center', marginBottom: 16 },
+  playNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    marginBottom: 16,
+    shadowColor: '#ff5a1e',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  playNextLeft: { flex: 1 },
+  playNextKicker: { fontFamily: Fonts.bodySemiBold, fontSize: 11, color: 'rgba(255,255,255,0.85)', letterSpacing: 1 },
+  playNextTitle: { fontFamily: Fonts.bodyBold, fontSize: 18, color: '#fff', marginTop: 1 },
+  playNextGo: { backgroundColor: '#fff', borderRadius: 16, paddingVertical: 9, paddingHorizontal: 18 },
+  playNextGoText: { fontFamily: Fonts.bodyBold, fontSize: 14, color: '#c0392b', letterSpacing: 0.5 },
   seasonBadge: { paddingVertical: 4, paddingHorizontal: 16, borderRadius: BorderRadius.pill, marginBottom: 6 },
   seasonBadgeText: { fontFamily: Fonts.display, fontSize: 12, color: Colors.ink, letterSpacing: 1 },
   seasonTitle: { fontFamily: Fonts.display, fontSize: 28, color: Colors.white, textAlign: 'center' },
