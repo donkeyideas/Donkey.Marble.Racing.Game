@@ -1,0 +1,62 @@
+name: Sign Unity AAB (Google Play)
+
+# The Unity rebuild of Donkey Marble Racing makes its Google Play bundle on Alain's PC, signed with Unity's debug key.
+# This swaps that for the game's real upload key, kept in this repo's secrets (the same ones build-android.yml uses),
+# so nobody has to type or know the keystore passwords. Run it from the Actions tab: give the tag of a DRAFT release
+# that has the unsigned .aab attached (draft releases are only visible to people with access to the repo).
+# The signed bundle comes back as this run's artifact; upload it in Play Console.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag of the draft release holding the unsigned .aab (e.g. unity-aab-200)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the unsigned bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern "*.aab" --dir in
+          ls -la in
+          test "$(ls in/*.aab | wc -l)" = "1" || { echo "::error::Expected exactly one .aab on the release"; exit 1; }
+
+      - name: Decode the upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "::error::Missing secret ANDROID_KEYSTORE_BASE64"; exit 1; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > upload.jks
+
+      - name: Swap the debug signature for the upload key
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          src=$(ls in/*.aab)
+          name=$(basename "$src" | sed 's/-unsigned//')
+          mkdir -p out
+          cp "$src" "out/$name"
+          # remove Unity's debug signature, then sign with the real key
+          zip -q -d "out/$name" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
+          jarsigner \
+            -keystore upload.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" \
+            "out/$name" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify "out/$name" | tail -1
+          rm -f upload.jks
+          echo "SIGNED=out/$name" >> "$GITHUB_ENV"
+
+      - name: Upload the signed bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: donkey-marble-racing-signed-aab
+          path: out/*.aab
+          retention-days: 14
